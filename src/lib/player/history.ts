@@ -1,6 +1,7 @@
 import { api } from "@/lib/api";
 import { db } from "@/lib/offline/db";
 import { isOnline, onSync } from "@/lib/offline";
+import { covered } from "./coverage";
 import type { PlayEntry } from "./index";
 
 type Attempt = {
@@ -10,17 +11,6 @@ type Attempt = {
 };
 
 let current: Attempt | null = null;
-
-function covered(ranges: [number, number][]) {
-  const sorted = [...ranges].sort((a, b) => a[0] - b[0]);
-  let total = 0, end = -Infinity;
-  for (const [a, b] of sorted) {
-    if (b <= end) continue;
-    total += b - Math.max(a, end);
-    end = b;
-  }
-  return total;
-}
 
 function snapshot(attempt: Attempt, reason: "playing" | "ended" | "manual" | "error" | "interrupted") {
   return {

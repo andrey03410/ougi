@@ -6,9 +6,11 @@ import { api, authHeaders } from "@/lib/api";
 import { absoluteUrl } from "@/lib/config";
 import { useAuth } from "@/lib/auth";
 import { db, getKv, setKv } from "./db";
-import type { FileRole, FileRow, LocalCopy, OfflineFile, OfflineItem, OfflineLibrary, Subscription, SubscriptionKind } from "./types";
+import { extension, filesFor, safe, type Wanted } from "./plan";
+import type { FileRow, LocalCopy, OfflineItem, OfflineLibrary, Subscription, SubscriptionKind } from "./types";
 
 export type { LocalCopy, OfflineItem, Subscription, SubscriptionKind } from "./types";
+export { filesFor } from "./plan";
 
 // ---------------------------------------------------------------- settings
 
@@ -71,24 +73,6 @@ export function isOnline(): boolean {
 
 const root = () => new Directory(Paths.document, "offline");
 const cacheRoot = () => new Directory(Paths.cache, "listened");
-
-function extension(mime: string | undefined, role: FileRole, soundView = false): string {
-  if (role === "artwork") return "img";
-  const m = (mime ?? "").toLowerCase();
-  if (m.includes("flac")) return "flac";
-  if (m.includes("mpeg") || m.includes("mp3")) return "mp3";
-  if (m.includes("ogg") || m.includes("opus")) return "ogg";
-  if (m.includes("wav")) return "wav";
-  if (m.includes("webm")) return "webm";
-  if (m.includes("matroska")) return "mkv";
-  if (m.startsWith("video/") || m.includes("mp4")) return soundView ? "m4a" : "mp4";
-  if (m.includes("aac") || m.includes("m4a")) return "m4a";
-  return "bin";
-}
-
-function safe(name: string) {
-  return name.replace(/[^A-Za-z0-9_.-]/g, "_");
-}
 
 // ---------------------------------------------------------------- local copies for the player
 
@@ -175,7 +159,6 @@ function toRow(raw: any): FileRow {
 
 // ---------------------------------------------------------------- what the subscriptions need
 
-type Wanted = { key: string; itemId: string; fileId: string; role: FileRole; url: string; bytes: number | null; hash: string | null; mime?: string };
 let desired = new Map<string, Wanted[]>();
 
 function holdersByItem(): Map<string, number> {
@@ -188,31 +171,6 @@ function holdersByItem(): Map<string, number> {
     else add(sub.target);
   }
   return holders;
-}
-
-/** Files one record needs on the phone: sound, optional video and the cover. */
-export function filesFor(item: OfflineItem, video: boolean): Wanted[] {
-  const p = item.preferred;
-  if (!item.playable || !p) return [];
-  const out: Wanted[] = [];
-  const audioOnly = p.kind === "video" && !video && p.audio;
-  out.push(audioOnly
-    ? { key: `audio:${p.fileId}:${p.hash}:sound`, itemId: item.id, fileId: p.fileId, role: "audio", url: p.audio!.url,
-        bytes: p.audio!.bytes ?? null, hash: null, mime: p.audio!.mime }
-    : { key: `audio:${p.fileId}:${p.hash}`, itemId: item.id, fileId: p.fileId, role: "audio", url: p.url ?? `/files/${p.fileId}`,
-        bytes: p.bytes, hash: p.hash, mime: p.mime });
-  const visual = item.visual;
-  if (video && visual && visual.fileId !== p.fileId)
-    out.push({ key: `video:${visual.fileId}:${visual.hash}`, itemId: item.id, fileId: visual.fileId, role: "video",
-      url: visual.url ?? `/files/${visual.fileId}`, bytes: visual.bytes ?? fileBytes(item, visual.fileId), hash: visual.hash, mime: "video/mp4" });
-  if (item.artworkPath)
-    out.push({ key: `artwork:${item.id}:${p.hash.slice(0, 16)}`, itemId: item.id, fileId: p.fileId, role: "artwork",
-      url: `${item.artworkPath}${item.artworkPath.includes("?") ? "&" : "?"}size=cover`, bytes: null, hash: null });
-  return out;
-}
-
-function fileBytes(item: OfflineItem, fileId: string): number | null {
-  return item.files.find(f => f.fileId === fileId)?.bytes ?? null;
 }
 
 function computeDesired(): Map<string, Wanted[]> {
