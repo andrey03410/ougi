@@ -1,0 +1,25 @@
+import * as BackgroundTask from "expo-background-task";
+import * as TaskManager from "expo-task-manager";
+import { restoreSession, useAuth } from "@/lib/auth";
+import { backgroundSync } from "./index";
+
+export const SYNC_TASK = "ougi-offline-sync";
+
+// Defined at module scope so the OS can run it without the UI (P04).
+TaskManager.defineTask(SYNC_TASK, async () => {
+  try {
+    if (!useAuth.getState().ready) await restoreSession();
+    if (!useAuth.getState().token) return BackgroundTask.BackgroundTaskResult.Success;
+    await backgroundSync(25_000);
+    return BackgroundTask.BackgroundTaskResult.Success;
+  } catch {
+    return BackgroundTask.BackgroundTaskResult.Failed;
+  }
+});
+
+export async function registerBackgroundSync() {
+  const status = await BackgroundTask.getStatusAsync();
+  if (status !== BackgroundTask.BackgroundTaskStatus.Available) return false;
+  if (!(await TaskManager.isTaskRegisteredAsync(SYNC_TASK))) await BackgroundTask.registerTaskAsync(SYNC_TASK, { minimumInterval: 15 });
+  return true;
+}
