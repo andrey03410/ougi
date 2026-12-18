@@ -2,9 +2,9 @@
 id: 01
 title: Мобильный клиент Hibiki с офлайн-медиатекой
 track: product
-stage: build
+stage: review
 branch: codex/01-hibiki-client
-pr:
+pr: https://github.com/andrey03410/ougi/pull/1
 paired: https://github.com/andrey03410/hibiki/tree/codex/34-mobile-access/.ai/features/34-mobile-access
 started: 2026-12-18
 merged:
@@ -28,7 +28,7 @@ merged:
 - [x] Продукт — [product.md](product.md)
 - [x] Техника — [tech.md](tech.md)
 - [x] План — [plan.md](plan.md)
-- [ ] Реализация и QG — verify.md
+- [x] Реализация и QG — [verify.md](verify.md)
 - [ ] Проверка владельцем
 - [ ] Влито
 - [ ] Выдано на телефоны

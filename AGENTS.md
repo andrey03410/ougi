@@ -7,15 +7,22 @@ Ougi — сам веер, сервисы — его пластины. Виден
 
 ## Текущее состояние
 
-Основа репозитория: процесс, скиллы, видение и карта знаний. Кода приложения нет.
-Первая поставка — [01. Мобильный клиент Hibiki с офлайн-медиатекой](.ai/features/01-hibiki-client/README.md),
-стадия брифа: ключевые вопросы обсуждаются, код до сигнала владельца не пишется.
+[01. Мобильный клиент Hibiki с офлайн-медиатекой](.ai/features/01-hibiki-client/README.md):
+полный нативный порт сайта Hibiki, вход устройства, скачивание медиатеки, плейлистов
+и записей (с видео или без) с автообновлением, офлайн-режим. Проверено вживую на
+Android-эмуляторе и iOS-симуляторе ([verify](.ai/features/01-hibiki-client/verify.md)).
+Парная задача — Hibiki 34. На телефоны ещё не выдавалось.
 
-## Стек
+## Стек и проверки
 
-Решено владельцем 18.12.2026: **Expo (React Native) + TypeScript**, одно приложение
-для Android и iPhone. Версии, структура пакетов, способ сборки и раздачи на
-устройства определяются в технике первой задачи и затем фиксируются в
+Expo SDK 58 (React Native 0.88, New Architecture) · TypeScript · Expo Router ·
+TanStack Query · Zustand · expo-audio / expo-video / expo-file-system / expo-sqlite.
+Development build, не Expo Go; `/android` и `/ios` генерируются `expo prebuild`.
+
+Обязательная тройка после последних правок, по порядку: `npm test` →
+`npx expo export --platform android --platform ios` → `npx tsc --noEmit`.
+Затем живая проверка на обеих платформах — [verify](.claude/skills/verify/SKILL.md),
+рецепты — [mobile-check](.claude/skills/mobile-check/SKILL.md), подробности —
 [dev-env](.ai/map/dev-env.md).
 
 Серверы сервисов живут в своих репозиториях (`hibiki`, `tsudoi`, `asobiba`,
@@ -27,6 +34,8 @@ Ougi — сам веер, сервисы — его пластины. Виден
 |---|---|
 | Окружение, запуск и проверки | [dev-env](.ai/map/dev-env.md) |
 | Архитектура, связь с сервисами, вход | [architecture](.ai/map/architecture.md) |
+| Модуль Hibiki: экраны и плеер | [hibiki-module](.ai/map/hibiki-module.md) |
+| Офлайн: скачивание и синхронизация | [offline](.ai/map/offline.md) |
 
 Остальное: [`.ai/README.md`](.ai/README.md), [история](.ai/history.md).
 
@@ -60,6 +69,7 @@ Ougi — сам веер, сервисы — его пластины. Виден
 |---|---|
 | [feature](.claude/skills/feature/SKILL.md) | Новый бриф, статус, продолжение задачи, подтверждение стадии |
 | [verify](.claude/skills/verify/SKILL.md) | QG, проверки на устройствах, перед коммитом или PR |
+| [mobile-check](.claude/skills/mobile-check/SKILL.md) | Рецепты живой проверки на Android-эмуляторе и iOS-симуляторе |
 | [deploy](.claude/skills/deploy/SKILL.md) | Выдача влитой версии на телефоны владельца |
 
 Superpowers можно использовать внутри стадий. Его артефакты живут в папке задачи,
