@@ -2,12 +2,30 @@ import * as Crypto from "expo-crypto";
 import * as Device from "expo-device";
 import * as SecureStore from "expo-secure-store";
 import * as WebBrowser from "expo-web-browser";
+import { Linking } from "react-native";
 import { create } from "zustand";
 import { absoluteUrl, getServer } from "./config";
 
 const TOKEN_KEY = "ougi.hibiki.token";
 const USER_KEY = "ougi.hibiki.user";
 export const AUTH_REDIRECT = "ougi://auth";
+
+/** `ougi://auth?…`; Android Custom Tabs deliver it as `ougi:///auth?…`. */
+export function isAuthRedirect(url: string): boolean {
+  return /^ougi:\/{2,3}auth(\?|$)/.test(url);
+}
+
+let pendingRedirect: ((url: string) => void) | null = null;
+
+/** Called by the router's native intent hook and by Linking: hands the redirect to the waiting sign-in. */
+export function completeAuthRedirect(url: string) {
+  if (isAuthRedirect(url)) pendingRedirect?.(url);
+}
+
+function queryParam(url: string, name: string): string | null {
+  const match = new RegExp(`[?&]${name}=([^&#]*)`).exec(url);
+  return match ? decodeURIComponent(match[1]!.replace(/\+/g, " ")) : null;
+}
 
 export type SessionUser = { id: string; login: string };
 type AuthState = {
@@ -54,12 +72,28 @@ export async function signIn(): Promise<SessionUser> {
   const url = `${getServer()}/api/auth/device?${new URLSearchParams({
     challenge, state, name: deviceName(), redirect: AUTH_REDIRECT,
   })}`;
-  const result = await WebBrowser.openAuthSessionAsync(url, AUTH_REDIRECT);
-  if (result.type !== "success") throw new Error(result.type === "cancel" || result.type === "dismiss" ? "Вход отменён" : "Вход не завершён");
-  const params = new URL(result.url.replace(/^ougi:\/\/auth/, "https://ougi.invalid/auth")).searchParams;
-  if (params.get("state") !== state) throw new Error("Ответ входа не совпал с запросом. Попробуйте ещё раз.");
-  const code = params.get("code");
-  if (!code) throw new Error(params.get("error_description") ?? "Сервер не выдал код входа");
+  const redirect = new Promise<string>(resolve => { pendingRedirect = resolve; });
+  const linking = Linking.addEventListener("url", event => completeAuthRedirect(event.url));
+  let returned: string;
+  try {
+    returned = await Promise.race([
+      redirect,
+      WebBrowser.openAuthSessionAsync(url, AUTH_REDIRECT).then(async result => {
+        if (result.type === "success" && isAuthRedirect(result.url)) return result.url;
+        // On Android the browser may report «dismiss» just before the app receives the link.
+        const late = await Promise.race([redirect, new Promise<null>(r => setTimeout(() => r(null), 2000))]);
+        if (late) return late;
+        throw new Error(result.type === "cancel" || result.type === "dismiss" ? "Вход отменён" : "Вход не завершён");
+      }),
+    ]);
+  } finally {
+    pendingRedirect = null;
+    linking.remove();
+    WebBrowser.dismissAuthSession();
+  }
+  if (queryParam(returned, "state") !== state) throw new Error("Ответ входа не совпал с запросом. Попробуйте ещё раз.");
+  const code = queryParam(returned, "code");
+  if (!code) throw new Error(queryParam(returned, "error_description") ?? "Сервер не выдал код входа");
   const response = await fetch(absoluteUrl("/api/auth/device/token"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },

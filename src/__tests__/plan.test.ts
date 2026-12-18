@@ -47,4 +47,9 @@ describe("extension", () => {
     expect(extension("video/mp4", "audio")).toBe("mp4");
     expect(extension("video/mp4", "audio", true)).toBe("m4a");
   });
+
+  it("keeps an artwork size already present in the path", () => {
+    const item: OfflineItem = { ...base, artworkPath: "/api/items/i1/artwork?size=cover" };
+    expect(filesFor(item, false).find(f => f.role === "artwork")?.url).toBe("/api/items/i1/artwork?size=cover");
+  });
 });

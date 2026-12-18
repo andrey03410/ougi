@@ -273,7 +273,9 @@ async function doReconcile() {
       wantedKeys.add(file.key);
       if (existing.has(file.key)) {
         const row = existing.get(file.key)!;
-        if (row.state === "failed" && now - row.updatedAt > 60_000)
+        if (row.state !== "done" && row.url !== file.url)
+          await database.runAsync("UPDATE files SET url = ?, state = 'queued', error = NULL WHERE key = ?", file.url, file.key);
+        else if (row.state === "failed" && now - row.updatedAt > 60_000)
           await database.runAsync("UPDATE files SET state = 'queued', error = NULL WHERE key = ?", file.key);
         continue;
       }

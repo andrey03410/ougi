@@ -39,7 +39,7 @@ export function filesFor(item: OfflineItem, video: boolean): Wanted[] {
       url: visual.url ?? `/files/${visual.fileId}`, bytes: visual.bytes ?? fileBytes(item, visual.fileId), hash: visual.hash, mime: "video/mp4" });
   if (item.artworkPath)
     out.push({ key: `artwork:${item.id}:${p.hash.slice(0, 16)}`, itemId: item.id, fileId: p.fileId, role: "artwork",
-      url: `${item.artworkPath}${item.artworkPath.includes("?") ? "&" : "?"}size=cover`, bytes: null, hash: null });
+      url: /[?&]size=/.test(item.artworkPath) ? item.artworkPath : `${item.artworkPath}${item.artworkPath.includes("?") ? "&" : "?"}size=cover`, bytes: null, hash: null });
   return out;
 }
 

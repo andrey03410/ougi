@@ -26,8 +26,10 @@ export function DownloadButton({ kind, target, title, ids, variant = "button" }:
   const [video, setVideo] = useState(videoDefault);
   const [busy, setBusy] = useState(false);
   const done = sub && ids.length > 0 && ids.every(id => items[id]?.state === "done" || items[id]?.state === "unavailable");
-  const label = sub ? (done ? "Скачано" : "Скачивается") : "Скачать";
-  const icon = sub ? (done ? CheckCircle2 : Loader) : Download;
+  // A record already kept by another download (a playlist, «всё») is on the phone too.
+  const heldElsewhere = !sub && ids.length > 0 && ids.every(id => items[id]?.state === "done" && (items[id]?.holders ?? 0) > 0);
+  const label = sub ? (done ? "Скачано" : "Скачивается") : heldElsewhere ? "На телефоне" : "Скачать";
+  const icon = sub ? (done ? CheckCircle2 : Loader) : heldElsewhere ? CheckCircle2 : Download;
   const est = open ? estimate(ids, video) : null;
   const free = open ? freeSpace() : 0;
 
@@ -50,8 +52,8 @@ export function DownloadButton({ kind, target, title, ids, variant = "button" }:
   return (
     <>
       {variant === "icon" ? (
-        <IconButton icon={icon} label={sub ? "Удалить с телефона" : "Скачать"} onPress={onPress}
-          color={done ? colors.ok : sub ? colors.accent : colors.text} />
+        <IconButton icon={icon} label={sub ? "Удалить с телефона" : heldElsewhere ? "На телефоне" : "Скачать"} onPress={onPress}
+          color={done || heldElsewhere ? colors.ok : sub ? colors.accent : colors.text} />
       ) : (
         <Button compact icon={icon} label={label} onPress={onPress} kind={sub ? "subtle" : "subtle"} />
       )}
@@ -69,6 +71,9 @@ export function DownloadButton({ kind, target, title, ids, variant = "button" }:
           <Switch value={video} onValueChange={setVideo} trackColor={{ true: colors.accent, false: colors.s3 }} thumbColor={colors.text}
             accessibilityLabel="Скачивать с видео" />
         </View>
+        {heldElsewhere ? (
+          <Text variant="small">Уже на телефоне в составе другой загрузки. Отдельная загрузка сохранит запись, даже если ту удалить, и может добавить видео.</Text>
+        ) : null}
         {est ? (
           <View style={{ gap: 4 }}>
             <Text variant="body">{est.items} {mediaWord(est.items)} · около {formatBytes(est.bytes)}</Text>

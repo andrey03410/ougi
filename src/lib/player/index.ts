@@ -144,14 +144,15 @@ export function startPlayer() {
   restoreQueue();
 }
 
-function applyCurrent(index: number, trigger: "manual" | "advance" | "repeat") {
+function applyCurrent(index: number, trigger: "manual" | "advance" | "repeat", lockScreenFresh = false) {
   const { entries, playlistId } = usePlayer.getState();
   const entry = entries[index];
   if (!entry) return;
   const resolved = sourceOf(entry);
   usePlayer.setState({ index, origin: resolved?.origin ?? null, error: null, youtube: !resolved && !!entry.youtubeId, position: 0 });
   if (resolved) {
-    engine?.updateLockScreenMetadata(lockMetadata(entry));
+    // setActiveForLockScreen already carries the metadata; the service binds asynchronously.
+    if (!lockScreenFresh) engine?.updateLockScreenMetadata(lockMetadata(entry));
     recordListening.start(entry, playlistId, trigger, useAuth.getState().user?.id);
   }
   persistQueue();
@@ -177,7 +178,7 @@ function rebuildEngine(startIndex: number, autoplay: boolean) {
     engine!.setActiveForLockScreen(true, lockMetadata(entry!), { showNextTrack: true, showPreviousTrack: true });
     if (autoplay) engine!.play();
   }
-  applyCurrent(startIndex, "manual");
+  applyCurrent(startIndex, "manual", target >= 0);
   if (autoplay && target < 0 && entry && !entry.youtubeId)
     usePlayer.setState({ error: "Запись недоступна: у неё нет своего файла", playing: false });
 }
