@@ -1,0 +1,46 @@
+# Dependencies and build output
+node_modules/
+dist/
+web-build/
+coverage/
+*.tsbuildinfo
+
+# Expo and Metro
+.expo/
+.metro-health-check*
+expo-env.d.ts
+
+# Native build output (whether ios/ and android/ are generated is decided in the first task)
+*.apk
+*.aab
+*.ipa
+*.app
+*.xcarchive
+build/
+
+# Local environment and credentials
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+*.p8
+*.p12
+*.key
+*.pem
+*.mobileprovision
+credentials.json
+google-services.json
+GoogleService-Info.plist
+
+# Verification evidence and local data
+storage/
+
+# Logs, editors and operating systems
+*.log
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
