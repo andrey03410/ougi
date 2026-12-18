@@ -1,6 +1,5 @@
-import { Empty, Screen } from "@/ui/primitives";
+import { LibraryScreen } from "@/features/library/screen";
 
-// Placeholder: replaced by the screen port.
-export default function Placeholder() {
-  return <Screen><Empty title="Скоро" /></Screen>;
+export default function LibraryTab() {
+  return <LibraryScreen />;
 }

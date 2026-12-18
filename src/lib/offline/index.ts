@@ -72,7 +72,7 @@ export function isOnline(): boolean {
 const root = () => new Directory(Paths.document, "offline");
 const cacheRoot = () => new Directory(Paths.cache, "listened");
 
-function extension(mime: string | undefined, role: FileRole): string {
+function extension(mime: string | undefined, role: FileRole, soundView = false): string {
   if (role === "artwork") return "img";
   const m = (mime ?? "").toLowerCase();
   if (m.includes("flac")) return "flac";
@@ -81,7 +81,7 @@ function extension(mime: string | undefined, role: FileRole): string {
   if (m.includes("wav")) return "wav";
   if (m.includes("webm")) return "webm";
   if (m.includes("matroska")) return "mkv";
-  if (m.startsWith("video/") || m.includes("mp4")) return role === "audio" ? "m4a" : "mp4";
+  if (m.startsWith("video/") || m.includes("mp4")) return soundView ? "m4a" : "mp4";
   if (m.includes("aac") || m.includes("m4a")) return "m4a";
   return "bin";
 }
@@ -123,7 +123,11 @@ async function rebuildLocal() {
     const copy: LocalCopy = { complete: false };
     for (const row of list) {
       if (row.state !== "done") continue;
-      if (row.role === "audio" && !copy.audio) copy.audio = row.path;
+      if (row.role === "audio" && !copy.audio) {
+        copy.audio = row.path;
+        // A video record downloaded with video: its one file is both the sound and the picture.
+        if (!row.key.endsWith(":sound") && row.path.endsWith(".mp4")) copy.video ??= row.path;
+      }
       if (row.role === "video" && !copy.video) copy.video = row.path;
       if (row.role === "artwork" && !copy.artwork) copy.artwork = row.path;
     }
@@ -315,7 +319,7 @@ async function doReconcile() {
           await database.runAsync("UPDATE files SET state = 'queued', error = NULL WHERE key = ?", file.key);
         continue;
       }
-      const path = new File(root(), `${safe(file.key)}.${extension(file.mime, file.role)}`).uri;
+      const path = new File(root(), `${safe(file.key)}.${extension(file.mime, file.role, file.key.endsWith(":sound"))}`).uri;
       await database.runAsync(
         "INSERT INTO files (key, item_id, file_id, role, url, bytes, hash, path, state, downloaded, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'queued', 0, ?)",
         file.key, file.itemId, file.fileId, file.role, file.url, file.bytes, file.hash, path, now);
@@ -453,7 +457,7 @@ export async function cacheAfterPlay(itemId: string) {
   caching = true;
   try {
     await cacheRoot().create({ intermediates: true, idempotent: true });
-    const file = new File(cacheRoot(), `${safe(wanted.key)}.${extension(wanted.mime, "audio")}`);
+    const file = new File(cacheRoot(), `${safe(wanted.key)}.${extension(wanted.mime, "audio", wanted.key.endsWith(":sound"))}`);
     const result = await File.downloadFileAsync(absoluteUrl(wanted.url), file, { headers: authHeaders(), idempotent: true });
     const database = await db();
     const old = cached.get(itemId);

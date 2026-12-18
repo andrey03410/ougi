@@ -48,6 +48,24 @@ export default function RootLayout() {
             <Stack.Protected guard={!!token}>
               <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
               <Stack.Screen name="player" options={{ headerShown: false, presentation: "fullScreenModal", animation: "slide_from_bottom" }} />
+              <Stack.Screen name="item/[id]" />
+              <Stack.Screen name="playlist/[id]" />
+              <Stack.Screen name="playlist/edit" />
+              <Stack.Screen name="tags/index" />
+              <Stack.Screen name="tags/migration" />
+              <Stack.Screen name="import" />
+              <Stack.Screen name="jobs" />
+              <Stack.Screen name="history" />
+              <Stack.Screen name="settings/index" />
+              <Stack.Screen name="settings/account" />
+              <Stack.Screen name="settings/admin" />
+              <Stack.Screen name="settings/agent" />
+              <Stack.Screen name="settings/devices" />
+              <Stack.Screen name="settings/storage" />
+              <Stack.Screen name="settings/transfer" />
+              <Stack.Screen name="sharing/index" />
+              <Stack.Screen name="share/[token]" />
+              <Stack.Screen name="shared-playlists/[id]" />
             </Stack.Protected>
             <Stack.Protected guard={!token}>
               <Stack.Screen name="login" options={{ headerShown: false }} />
