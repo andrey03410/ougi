@@ -2,12 +2,12 @@
 id: 01
 title: Мобильный клиент Hibiki с офлайн-медиатекой
 track: product
-stage: review
+stage: merged
 branch: codex/01-hibiki-client
 pr: https://github.com/andrey03410/ougi/pull/1
-paired: https://github.com/andrey03410/hibiki/tree/codex/34-mobile-access/.ai/features/34-mobile-access
+paired: https://github.com/andrey03410/hibiki/tree/main/.ai/features/34-mobile-access
 started: 2026-12-18
-merged:
+merged: 2026-12-18
 ---
 
 # 01. Мобильный клиент Hibiki с офлайн-медиатекой
@@ -29,13 +29,13 @@ merged:
 - [x] Техника — [tech.md](tech.md)
 - [x] План — [plan.md](plan.md)
 - [x] Реализация и QG — [verify.md](verify.md)
-- [ ] Проверка владельцем
-- [ ] Влито
+- [x] Проверка владельцем — автономный режим: приёмка агентом на Android-эмуляторе и iOS-симуляторе
+- [x] Влито — 18.12.2026, без выдачи на телефоны
 - [ ] Выдано на телефоны
 
 ## Парные задачи
 
-- [Hibiki 34. Доступ мобильного приложения](https://github.com/andrey03410/hibiki/tree/codex/34-mobile-access/.ai/features/34-mobile-access) —
+- [Hibiki 34. Доступ мобильного приложения](https://github.com/andrey03410/hibiki/tree/main/.ai/features/34-mobile-access) —
   вход устройства, токены устройств, офлайн-снимок медиатеки.
 - Kaname не меняется ([T03](tech.md#t03-вход-с-устройства-парная-задача-hibiki-34)).
 

@@ -1,7 +1,7 @@
 # Проверка
 
 Дата: 18.12.2026, ветка `codex/01-hibiki-client`, парная ветка Hibiki
-`codex/34-mobile-access` ([её проверка](https://github.com/andrey03410/hibiki/blob/codex/34-mobile-access/.ai/features/34-mobile-access/verify.md)).
+`codex/34-mobile-access` ([её проверка](https://github.com/andrey03410/hibiki/blob/main/.ai/features/34-mobile-access/verify.md)).
 Доказательства — `storage/verification/01-hibiki-client/` (вне git): скриншоты
 `android-NN-*.png`, `ios-NN-*.png` и HTML-отчёт `report.html`. Рецепты — скилл
 [mobile-check](../../../.claude/skills/mobile-check/SKILL.md).

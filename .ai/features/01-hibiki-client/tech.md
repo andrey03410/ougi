@@ -124,7 +124,7 @@
 
 ## Контракт с сервисами
 
-Парная задача [Hibiki 34](https://github.com/andrey03410/hibiki/tree/codex/34-mobile-access/.ai/features/34-mobile-access):
+Парная задача [Hibiki 34](https://github.com/andrey03410/hibiki/tree/main/.ai/features/34-mobile-access):
 `/api/auth/device`, `/api/auth/device/:id`, `/api/auth/device/token`,
 `/api/offline/library`, `ApiToken.kind`, `next` для входа. Прежних форм нет.
 Kaname не меняется (T03).
