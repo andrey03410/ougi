@@ -2,7 +2,7 @@ import NetInfo, { type NetInfoState } from "@react-native-community/netinfo";
 import { Directory, File, Paths } from "expo-file-system";
 import { AppState } from "react-native";
 import { create } from "zustand";
-import { api, authHeaders } from "@/lib/api";
+import { api, authHeaders, isNetworkError } from "@/lib/api";
 import { absoluteUrl } from "@/lib/config";
 import { useAuth } from "@/lib/auth";
 import { db, getKv, setKv } from "./db";
@@ -32,7 +32,12 @@ type SyncPhase = "idle" | "library" | "playlists" | "files" | "waiting-wifi" | "
 
 type OfflineState = {
   loaded: boolean;
+  /** Listening-only mode: no network, or the server does not answer. */
   online: boolean;
+  /** The phone has a network connection. */
+  network: boolean;
+  /** The network is up but Hibiki does not answer. */
+  serverDown: boolean;
   wifi: boolean;
   phase: SyncPhase;
   message: string | null;
@@ -51,7 +56,7 @@ type OfflineState = {
 };
 
 export const useOffline = create<OfflineState>(() => ({
-  loaded: false, online: true, wifi: true, phase: "idle", message: null, lastSync: null, revision: null,
+  loaded: false, online: true, network: true, serverDown: false, wifi: true, phase: "idle", message: null, lastSync: null, revision: null,
   settings: defaultSettings, subscriptions: [], items: {}, snapshot: {}, snapshotOrder: [], playlistIds: {},
   playlistTitles: {}, totals: { bytes: 0, files: 0, queued: 0, queuedBytes: 0, failed: 0, cacheBytes: 0 }, current: null,
 }));
@@ -486,10 +491,11 @@ export function sync(reason = "manual", deadline?: number): Promise<void> {
 
 async function doSync(_reason: string, deadline?: number) {
   if (!useAuth.getState().token) return;
-  if (!isOnline()) { useOffline.setState({ phase: "offline" }); return; }
+  if (!useOffline.getState().network) { useOffline.setState({ phase: "offline" }); return; }
   try {
     useOffline.setState({ phase: "library", message: null });
     const library = await api<OfflineLibrary>("/offline/library");
+    if (useOffline.getState().serverDown) setServerDown(false);
     await storeSnapshot(library);
     useOffline.setState({ phase: "playlists" });
     await syncPlaylists();
@@ -498,6 +504,7 @@ async function doSync(_reason: string, deadline?: number) {
     await reconcile();
     for (const hook of syncHooks) await hook().catch(() => undefined);
   } catch (error) {
+    if (isNetworkError(error) && useOffline.getState().network) { setServerDown(true); return; }
     useOffline.setState({ phase: isOnline() ? "error" : "offline", message: error instanceof Error ? error.message : String(error) });
     return;
   }
@@ -580,12 +587,24 @@ async function loadAll() {
 }
 
 function applyNet(state: NetInfoState) {
-  const online = state.isConnected !== false && state.isInternetReachable !== false;
+  const network = state.isConnected !== false && state.isInternetReachable !== false;
   const wifi = state.type === "wifi" || state.type === "ethernet";
-  const was = useOffline.getState().online;
-  useOffline.setState({ online, wifi, ...(online ? {} : { phase: "offline" as const }) });
-  if (online && !was) void sync("network");
+  const { network: was, serverDown } = useOffline.getState();
+  const online = network && !serverDown;
+  useOffline.setState({ network, online, wifi, ...(online ? {} : { phase: "offline" as const }) });
+  if (network && (!was || serverDown)) void sync("network");
   else if (online) void runQueue();
+}
+
+let serverRetry: ReturnType<typeof setTimeout> | undefined;
+
+/** The network is up but the server does not answer: listen offline and keep asking. */
+function setServerDown(down: boolean) {
+  clearTimeout(serverRetry);
+  serverRetry = undefined;
+  const { network } = useOffline.getState();
+  useOffline.setState({ serverDown: down, online: network && !down, ...(down ? { phase: "offline" as const } : {}) });
+  if (down) serverRetry = setTimeout(() => void sync("server-retry"), 20_000);
 }
 
 export function startOffline(): () => void {
@@ -597,6 +616,7 @@ export function startOffline(): () => void {
   });
   const net = NetInfo.addEventListener(state => !stopped && applyNet(state));
   const app = AppState.addEventListener("change", state => { if (state === "active") void sync("foreground"); });
+  void import("@/lib/query").then(m => m.onServerUnreachable(() => { if (!useOffline.getState().serverDown) void sync("unreachable"); }));
   return () => { stopped = true; net(); app.remove(); pauseDownloads(); };
 }
 
