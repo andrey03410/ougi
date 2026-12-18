@@ -41,7 +41,8 @@ npx tsc --noEmit
 - `patches/expo-audio+58.0.12.patch` — треки плейлиста на Android несут свои
   HTTP-заголовки (`Authorization`). Действует только вместе с
   `expo.autolinking.android.buildFromSource: ["expo-audio"]` в `package.json`:
-  иначе берётся готовый AAR без патча. При обновлении expo-audio патч
+  иначе берётся готовый AAR без патча. Второй пункт патча — `Playable.play()` заново
+  готовит ExoPlayer после ошибки источника. При обновлении expo-audio патч
   переносится или удаляется, если upstream научился сам.
 - Cleartext HTTP для стенда: Android — `usesCleartextTraffic` через
   `expo-build-properties`, iOS — `NSAllowsArbitraryLoads` в `app.json`.

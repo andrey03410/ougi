@@ -13,6 +13,8 @@ export class ApiError extends Error {
   }
 }
 
+const REQUEST_TIMEOUT_MS = 45_000;
+
 export function authHeaders(extra?: Record<string, string>): Record<string, string> {
   const token = authToken();
   return { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...extra };
@@ -21,12 +23,19 @@ export function authHeaders(extra?: Record<string, string>): Record<string, stri
 export async function apiResponse(path: string, options: RequestInit = {}): Promise<Response> {
   const headers = new Headers(options.headers);
   for (const [key, value] of Object.entries(authHeaders())) headers.set(key, value);
+  // React Native has no request timeout: a server that accepts and never answers would hang forever.
+  // Uploads (FormData) and callers with their own signal manage time themselves.
+  const upload = typeof FormData !== "undefined" && options.body instanceof FormData;
+  const timeout = !options.signal && !upload ? new AbortController() : null;
+  const timer = timeout ? setTimeout(() => timeout.abort(), REQUEST_TIMEOUT_MS) : undefined;
   let response: Response;
   try {
-    response = await fetch(absoluteUrl(`/api${path}`), { ...options, headers });
+    response = await fetch(absoluteUrl(`/api${path}`), { ...options, headers, signal: options.signal ?? timeout?.signal });
   } catch (error) {
     options.signal?.throwIfAborted();
     throw new ApiError("NETWORK", "Нет связи с сервером Hibiki", undefined, error);
+  } finally {
+    clearTimeout(timer);
   }
   if (!response.ok) {
     const data = await response.json().catch(() => undefined);

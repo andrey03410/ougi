@@ -93,6 +93,8 @@ export function useCurrent(): PlayEntry | undefined {
 let engine: AudioPlaylist | null = null;
 /** Queue index of every engine track; YouTube-only entries have no engine track. */
 let engineMap: number[] = [];
+/** The source URI loaded at each engine position, to swap single tracks when downloads change. */
+let engineUris: string[] = [];
 let started = false;
 
 function sourceOf(entry: PlayEntry): { source: AudioSource; origin: PlayerState["origin"] } | null {
@@ -102,7 +104,8 @@ function sourceOf(entry: PlayEntry): { source: AudioSource; origin: PlayerState[
   const audioKey = item ? filesFor(item, false).find(f => f.role === "audio")?.key : undefined;
   const cachedUri = cachedAudio(entry.id, audioKey);
   if (cachedUri) return { source: { uri: cachedUri, name: entry.title }, origin: "cache" };
-  if (!entry.audioUrl) return null;
+  // Offline a network source can only fail, and a failed source stops the whole Android queue.
+  if (!entry.audioUrl || !useOffline.getState().online) return null;
   return { source: { uri: absoluteUrl(entry.audioUrl), headers: authHeaders(), name: entry.title }, origin: "network" };
 }
 
@@ -149,11 +152,11 @@ export function startPlayer() {
   // Local copies load after the queue is restored and change as downloads finish:
   // switch the paused queue to them (a playing track keeps its source until it changes).
   useOffline.subscribe((state, previous) => {
-    if (state.items !== previous.items && !usePlayer.getState().playing) refreshSources();
+    if (state.items !== previous.items || state.online !== previous.online) refreshSources();
   });
 }
 
-function applyCurrent(index: number, trigger: "manual" | "advance" | "repeat", lockScreenFresh = false) {
+function applyCurrent(index: number, trigger: "manual" | "advance" | "repeat", lockScreenFresh = false, record = true) {
   const { entries, playlistId } = usePlayer.getState();
   const entry = entries[index];
   if (!entry) return;
@@ -164,7 +167,8 @@ function applyCurrent(index: number, trigger: "manual" | "advance" | "repeat", l
     // asynchronously, so an update right after activation would only be dropped with a warning.
     if (!lockScreenFresh && lockScreenSince && Date.now() - lockScreenSince > 2000)
       engine?.updateLockScreenMetadata(lockMetadata(entry));
-    recordListening.start(entry, playlistId, trigger, useAuth.getState().user?.id);
+    // Reshaping the queue around the same record continues its listen instead of starting a new one.
+    if (record) recordListening.start(entry, playlistId, trigger, useAuth.getState().user?.id);
   }
   persistQueue();
 }
@@ -177,17 +181,19 @@ function activateLockScreen(entry: PlayEntry) {
   lockScreenSince = Date.now();
 }
 
-function rebuildEngine(startIndex: number, autoplay: boolean) {
+function rebuildEngine(startIndex: number, autoplay: boolean, record = true) {
   if (!engine) startPlayer();
   const { entries } = usePlayer.getState();
   engine!.pause();
   engine!.clear();
   engineMap = [];
+  engineUris = [];
   entries.forEach((entry, i) => {
     const resolved = sourceOf(entry);
     if (!resolved) return;
     engine!.add(resolved.source);
     engineMap.push(i);
+    engineUris.push(sourceUri(resolved.source));
   });
   engine!.loop = usePlayer.getState().repeat === "one" ? "single" : usePlayer.getState().repeat === "all" ? "all" : "none";
   const target = engineMap.indexOf(startIndex);
@@ -199,7 +205,7 @@ function rebuildEngine(startIndex: number, autoplay: boolean) {
       engine!.play();
     } else lockScreenSince = 0;
   }
-  applyCurrent(startIndex, "manual", target >= 0);
+  applyCurrent(startIndex, "manual", target >= 0, record);
   if (autoplay && target < 0 && entry && !entry.youtubeId)
     usePlayer.setState({ error: "Запись недоступна: у неё нет своего файла", playing: false });
 }
@@ -243,6 +249,13 @@ export function toggle() {
   if (playing) engine.pause();
   else {
     if (engine.trackCount === 0 && entries.length) { rebuildEngine(index, true); return; }
+    // The current record has no playable source now (offline, not downloaded): go on to the next one that has.
+    if (engineMap.indexOf(index) < 0) {
+      const next = engineMap.find(i => i > index);
+      if (next !== undefined) selectIndex(next);
+      else usePlayer.setState({ error: "Нет сети: запись не скачана" });
+      return;
+    }
     if (!lockScreenSince && entries[index]) activateLockScreen(entries[index]);
     engine.play();
   }
@@ -266,14 +279,18 @@ export function selectIndex(index: number, trigger: "manual" | "advance" = "manu
   } else {
     engine?.pause();
     applyCurrent(index, trigger);
-    if (!entries[index]!.youtubeId) usePlayer.setState({ error: "Запись недоступна: у неё нет своего файла" });
+    if (!entries[index]!.youtubeId || !useOffline.getState().online)
+      usePlayer.setState({ error: useOffline.getState().online ? "Запись недоступна: у неё нет своего файла" : "Нет сети: запись не скачана", playing: false });
     else usePlayer.setState({ playing: true });
   }
 }
 
 export function next() {
   const { index, entries, repeat } = usePlayer.getState();
-  if (index + 1 < entries.length) selectIndex(index + 1);
+  // Offline the queue skips records that are not on the phone.
+  const offlineNext = useOffline.getState().online ? undefined : engineMap.find(i => i > index);
+  if (!useOffline.getState().online && offlineNext !== undefined) selectIndex(offlineNext);
+  else if (index + 1 < entries.length) selectIndex(index + 1);
   else if (repeat === "all" && entries.length) selectIndex(0);
 }
 
@@ -330,7 +347,7 @@ export function toggleShuffle() {
   const position = usePlayer.getState().position;
   const wasPlaying = usePlayer.getState().playing;
   usePlayer.setState({ entries: list, shuffle: !shuffle, original: shuffle ? null : entries.map(e => e.id), index: list.indexOf(current) });
-  rebuildEngine(list.indexOf(current), wasPlaying);
+  rebuildEngine(list.indexOf(current), wasPlaying, false);
   if (position > 1) void engine?.seekTo(position);
 }
 
@@ -372,7 +389,7 @@ function replaceQueue(list: PlayEntry[]) {
   const index = current ? list.findIndex(e => e.id === current.id) : 0;
   usePlayer.setState({ entries: list, index, original: null, shuffle: false });
   // The engine's sources are rebuilt; the current track continues from its position.
-  rebuildEngine(index, playing);
+  rebuildEngine(index, playing, current?.id !== list[index]?.id);
   if (position > 1) void engine?.seekTo(position);
 }
 
@@ -387,15 +404,39 @@ export function clearQueue() {
   persistQueue();
 }
 
-/** Called after downloads change: the next tracks start from the phone without stopping the current one. */
+/**
+ * Called after downloads change: every queued track switches to its local copy (or back to the
+ * network when a copy is removed). A playing track keeps going; only the other positions are swapped.
+ */
 export function refreshSources() {
   const { index, entries, playing, position } = usePlayer.getState();
-  if (index < 0 || !entries.length) return;
-  const current = entries[index]!;
-  const resolved = sourceOf(current);
-  if (resolved?.origin === usePlayer.getState().origin) return;
-  rebuildEngine(index, playing);
-  if (position > 1) void engine?.seekTo(position);
+  if (index < 0 || !entries.length || !engine) return;
+  const resolved = entries.map(entry => sourceOf(entry));
+  const playable = resolved.flatMap((r, i) => (r ? [i] : []));
+  const sameTracks = playable.length === engineMap.length && playable.every((i, k) => engineMap[k] === i);
+  if (!playing) {
+    const changed = !sameTracks || playable.some((i, k) => sourceUri(resolved[i]!.source) !== engineUris[k]);
+    if (!changed) return;
+    rebuildEngine(index, false, false);
+    if (position > 1) void engine.seekTo(position);
+    return;
+  }
+  // While playing, the set of tracks stays as it is; changed sources are swapped in place.
+  if (!sameTracks) return;
+  const currentAt = engineMap.indexOf(index);
+  engineMap.forEach((queueIndex, k) => {
+    if (k === currentAt) return;
+    const next = resolved[queueIndex]!;
+    const uri = sourceUri(next.source);
+    if (uri === engineUris[k]) return;
+    engine!.remove(k);
+    engine!.insert(next.source, k);
+    engineUris[k] = uri;
+  });
+}
+
+function sourceUri(source: AudioSource): string {
+  return typeof source === "object" && source && "uri" in source ? String(source.uri) : String(source);
 }
 
 // ---------------------------------------------------------------- persistence

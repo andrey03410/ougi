@@ -6,7 +6,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { ItemRow } from "@/features/common/item-row";
 import { rowFromOffline } from "@/features/common/rows";
 import { DownloadButton } from "@/features/downloads/download-button";
-import { clearCache, freeSpace, pauseDownloads, removeAllDownloads, runQueue, setSubscriptionVideo, sync, unsubscribe,
+import { clearCache, freeSpace, pauseDownloads, removeAllDownloads, resumeDownloads, setSubscriptionVideo, sync, unsubscribe,
   updateSettings, useOffline, type Subscription } from "@/lib/offline";
 import { entryFromOffline, playEntries } from "@/lib/player";
 import { formatBytes, mediaWord, plural } from "@/lib/format";
@@ -56,7 +56,7 @@ function Status() {
           totals.queued ? <RefreshCw size={18} color={colors.accent} /> : <Check size={18} color={colors.ok} />}
         <Text variant="bodyStrong" style={{ flex: 1, color: tone }} numberOfLines={2}>{text}</Text>
         {phase === "files" ? <IconButton icon={Pause} label="Приостановить" onPress={pauseDownloads} /> :
-          totals.queued && online ? <IconButton icon={Play} label="Продолжить скачивание" onPress={() => void runQueue()} /> : null}
+          totals.queued && online ? <IconButton icon={Play} label="Продолжить скачивание" onPress={resumeDownloads} /> : null}
       </View>
       {progress !== null ? <ProgressBar value={progress} /> : null}
       <Text variant="small">

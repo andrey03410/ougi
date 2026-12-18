@@ -28,7 +28,9 @@ async function send(body: object & { id: string }) {
       await api("/history/attempts", "POST", body);
       return;
     } catch (error) {
-      if ((error as { status?: number }).status && (error as { status: number }).status < 500) return;
+      const status = (error as { status?: number }).status;
+      // A rejected listen is dropped; a revoked sign-in keeps it until the owner signs in again.
+      if (status && status < 500 && status !== 401) return;
     }
   }
   // Without network the listen is kept and sent later; later snapshots of one attempt replace earlier ones.
@@ -43,7 +45,7 @@ export async function flushHistory() {
       await api("/history/attempts", "POST", JSON.parse(row.json));
     } catch (error) {
       const status = (error as { status?: number }).status;
-      if (!status || status >= 500) return;
+      if (!status || status >= 500 || status === 401) return;
     }
     await database.runAsync("DELETE FROM history_queue WHERE id = ?", row.id);
   }
