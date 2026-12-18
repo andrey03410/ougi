@@ -2,7 +2,7 @@ import { AudioLines, CheckCircle2, CircleDashed, Film, Heart, MonitorPlay, Play 
 import { memo } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { useCurrent, usePlayer } from "@/lib/player";
-import { useOffline } from "@/lib/offline";
+import { localCopy, useOffline } from "@/lib/offline";
 import { formatDuration } from "@/lib/format";
 import { Cover, QualityBadge, Text } from "@/ui/primitives";
 import { colors, space } from "@/ui/theme";
@@ -30,7 +30,8 @@ export const ItemRow = memo(function ItemRow({ item, onPress, onLongPress, selec
   const playing = usePlayer(s => s.playing);
   const offline = useOffline(s => s.items[item.id]);
   const online = useOffline(s => s.online);
-  const localArtwork = undefined;
+  // Re-read on every change of this record's download state (the subscription above).
+  const localArtwork = offline ? localCopy(item.id)?.artwork : undefined;
   const unavailable = !online && offline?.state !== "done";
   const isCurrent = current?.id === item.id;
   return (

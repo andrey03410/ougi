@@ -2,7 +2,7 @@ import * as Crypto from "expo-crypto";
 import * as Device from "expo-device";
 import * as SecureStore from "expo-secure-store";
 import * as WebBrowser from "expo-web-browser";
-import { Linking } from "react-native";
+import { Linking, Platform } from "react-native";
 import { create } from "zustand";
 import { absoluteUrl, getServer } from "./config";
 
@@ -89,7 +89,10 @@ export async function signIn(): Promise<SessionUser> {
   } finally {
     pendingRedirect = null;
     linking.remove();
-    WebBrowser.dismissAuthSession();
+    // iOS closes its auth session here; Android has nothing to dismiss and throws.
+    if (Platform.OS === "ios") {
+      try { WebBrowser.dismissAuthSession(); } catch { /* already closed */ }
+    }
   }
   if (queryParam(returned, "state") !== state) throw new Error("Ответ входа не совпал с запросом. Попробуйте ещё раз.");
   const code = queryParam(returned, "code");

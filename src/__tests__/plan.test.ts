@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@jest/globals";
-import { extension, filesFor } from "@/lib/offline/plan";
+import { extension, filesFor, sizedArtwork } from "@/lib/offline/plan";
 import type { OfflineItem } from "@/lib/offline/types";
 
 const base: OfflineItem = {
@@ -53,3 +53,12 @@ describe("extension", () => {
     expect(filesFor(item, false).find(f => f.role === "artwork")?.url).toBe("/api/items/i1/artwork?size=cover");
   });
 });
+
+describe("sizedArtwork", () => {
+  it("replaces or adds the size", () => {
+    expect(sizedArtwork("/api/items/i1/artwork?size=cover", "thumb")).toBe("/api/items/i1/artwork?size=thumb");
+    expect(sizedArtwork("/api/items/i1/artwork", "cover")).toBe("/api/items/i1/artwork?size=cover");
+    expect(sizedArtwork("/a?x=1&size=cover", "thumb")).toBe("/a?x=1&size=thumb");
+  });
+});
+

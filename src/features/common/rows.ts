@@ -1,3 +1,4 @@
+import { sizedArtwork } from "@/lib/offline/plan";
 import type { ItemDto } from "@/lib/hibiki/contracts";
 import type { OfflineItem } from "@/lib/offline";
 import type { RowItem } from "./item-row";
@@ -19,7 +20,7 @@ export function rowFromOffline(item: OfflineItem): RowItem {
   return {
     id: item.id, title: item.title, subtitle: item.artists.slice(0, 2).join(", ") || item.sourcePath.slice(-1).join(""),
     kind: item.kind, duration: item.duration,
-    artwork: item.artworkPath ? `${item.artworkPath}?size=thumb` : null,
+    artwork: item.artworkPath ? sizedArtwork(item.artworkPath, "thumb") : null,
     quality: item.preferred?.quality ? { label: item.preferred.quality.label, class: item.preferred.quality.class } : null,
     favorite: item.favorite, youtubeOnly: !item.playable, playable: item.playable,
   };

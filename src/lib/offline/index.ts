@@ -73,6 +73,13 @@ export function isOnline(): boolean {
 
 const root = () => new Directory(Paths.document, "offline");
 const cacheRoot = () => new Directory(Paths.cache, "listened");
+/**
+ * Stored paths are re-based on the current folders: iOS moves the app's data
+ * container to a new path on every app update, so an absolute path goes stale.
+ */
+const fileName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+const inRoot = (path: string) => new File(root(), fileName(path)).uri;
+const inCache = (path: string) => new File(cacheRoot(), fileName(path)).uri;
 
 // ---------------------------------------------------------------- local copies for the player
 
@@ -149,13 +156,13 @@ async function rebuildLocal() {
   const cacheRows = await (await db()).getAllAsync<{ file_key: string; item_id: string; path: string; bytes: number }>("SELECT * FROM cache_files");
   cached.clear();
   let cacheBytes = 0;
-  for (const row of cacheRows) { cached.set(row.item_id, { key: row.file_key, path: row.path }); cacheBytes += row.bytes; }
+  for (const row of cacheRows) { cached.set(row.item_id, { key: row.file_key, path: inCache(row.path) }); cacheBytes += row.bytes; }
   useOffline.setState({ items, totals: { bytes, files, queued, queuedBytes, failed, cacheBytes } });
 }
 
 function toRow(raw: any): FileRow {
   return { key: raw.key, itemId: raw.item_id, fileId: raw.file_id, role: raw.role, url: raw.url, bytes: raw.bytes, hash: raw.hash,
-    path: raw.path, state: raw.state, downloaded: raw.downloaded, error: raw.error, updatedAt: raw.updated_at };
+    path: inRoot(raw.path), state: raw.state, downloaded: raw.downloaded, error: raw.error, updatedAt: raw.updated_at };
 }
 
 // ---------------------------------------------------------------- what the subscriptions need
@@ -446,7 +453,7 @@ async function trimCache() {
   for (const row of rows) {
     total += row.bytes;
     if (total <= limit) continue;
-    try { new File(row.path).delete(); } catch { /* ignore */ }
+    try { new File(inCache(row.path)).delete(); } catch { /* ignore */ }
     await database.runAsync("DELETE FROM cache_files WHERE file_key = ?", row.file_key);
   }
   await rebuildLocal();
@@ -455,7 +462,7 @@ async function trimCache() {
 export async function clearCache() {
   const database = await db();
   for (const row of await database.getAllAsync<{ path: string }>("SELECT path FROM cache_files")) {
-    try { new File(row.path).delete(); } catch { /* ignore */ }
+    try { new File(inCache(row.path)).delete(); } catch { /* ignore */ }
   }
   await database.runAsync("DELETE FROM cache_files");
   await rebuildLocal();

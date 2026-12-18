@@ -39,7 +39,7 @@ export function filesFor(item: OfflineItem, video: boolean): Wanted[] {
       url: visual.url ?? `/files/${visual.fileId}`, bytes: visual.bytes ?? fileBytes(item, visual.fileId), hash: visual.hash, mime: "video/mp4" });
   if (item.artworkPath)
     out.push({ key: `artwork:${item.id}:${p.hash.slice(0, 16)}`, itemId: item.id, fileId: p.fileId, role: "artwork",
-      url: /[?&]size=/.test(item.artworkPath) ? item.artworkPath : `${item.artworkPath}${item.artworkPath.includes("?") ? "&" : "?"}size=cover`, bytes: null, hash: null });
+      url: sizedArtwork(item.artworkPath, "cover"), bytes: null, hash: null });
   return out;
 }
 
@@ -47,3 +47,8 @@ export function fileBytes(item: OfflineItem, fileId: string): number | null {
   return item.files.find(f => f.fileId === fileId)?.bytes ?? null;
 }
 
+/** The snapshot's artwork path at the given size; the server may already put a size in it. */
+export function sizedArtwork(path: string, size: "thumb" | "cover"): string {
+  if (/[?&]size=/.test(path)) return path.replace(/([?&])size=[^&]*/, `$1size=${size}`);
+  return `${path}${path.includes("?") ? "&" : "?"}size=${size}`;
+}

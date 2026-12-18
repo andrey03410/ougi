@@ -146,6 +146,11 @@ export function startPlayer() {
     applyCurrent(queueIndex, "advance");
   });
   restoreQueue();
+  // Local copies load after the queue is restored and change as downloads finish:
+  // switch the paused queue to them (a playing track keeps its source until it changes).
+  useOffline.subscribe((state, previous) => {
+    if (state.items !== previous.items && !usePlayer.getState().playing) refreshSources();
+  });
 }
 
 function applyCurrent(index: number, trigger: "manual" | "advance" | "repeat", lockScreenFresh = false) {

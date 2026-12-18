@@ -32,6 +32,11 @@ export default function PlayerScreen() {
   const [queue, setQueue] = useState(false);
   const size = Math.min(width - space.xl * 2, 420);
   const close = () => (router.canGoBack() ? router.back() : router.replace("/"));
+  // The record opens as an ordinary screen under the closed player, with its own back button.
+  const openItem = (id: string) => {
+    close();
+    setTimeout(() => router.push({ pathname: "/item/[id]", params: { id } }), 350);
+  };
   if (!entry) return <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}><Empty title="Очередь пуста" text="Выберите запись в медиатеке" /></SafeAreaView>;
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={["top", "bottom"]}>
@@ -50,7 +55,7 @@ export default function PlayerScreen() {
             <Text variant="body" numberOfLines={1} style={{ color: colors.text2 }}>{entry.subtitle || "Hibiki"}</Text>
           </View>
           {snapshotHas ? <DownloadButton kind="item" target={entry.id} title={entry.title} ids={[entry.id]} variant="icon" /> : null}
-          <IconButton icon={Info} label="Карточка записи" onPress={() => router.push({ pathname: "/item/[id]", params: { id: entry.id } })} />
+          <IconButton icon={Info} label="Карточка записи" onPress={() => openItem(entry.id)} />
         </View>
         <View style={{ alignSelf: "stretch" }}>
           <SeekBar position={position} duration={duration || entry.duration || 0} onSeek={s => void seek(s)} />
