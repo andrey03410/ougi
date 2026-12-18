@@ -32,7 +32,7 @@ type SyncPhase = "idle" | "library" | "playlists" | "files" | "waiting-wifi" | "
 
 type OfflineState = {
   loaded: boolean;
-  /** Listening-only mode: no network, or the server does not answer. */
+  /** Listening-only mode: no network, the server does not answer, or the sign-in was revoked. */
   online: boolean;
   /** The phone has a network connection. */
   network: boolean;
@@ -239,6 +239,8 @@ export async function unsubscribe(kind: SubscriptionKind, target: string) {
   await (await db()).runAsync("DELETE FROM subscriptions WHERE kind = ? AND target = ?", kind, target);
   await loadSubscriptions();
   await reconcile();
+  // Another download may now need a file the removed one covered (a sound view instead of the video).
+  void runQueue();
 }
 
 export async function setSubscriptionVideo(kind: SubscriptionKind, target: string, video: boolean) {
@@ -490,7 +492,7 @@ export function sync(reason = "manual", deadline?: number): Promise<void> {
 }
 
 async function doSync(_reason: string, deadline?: number) {
-  if (!useAuth.getState().token) return;
+  if (!useAuth.getState().token || useAuth.getState().expired) return;
   if (!useOffline.getState().network) { useOffline.setState({ phase: "offline" }); return; }
   try {
     useOffline.setState({ phase: "library", message: null });
@@ -590,7 +592,7 @@ function applyNet(state: NetInfoState) {
   const network = state.isConnected !== false && state.isInternetReachable !== false;
   const wifi = state.type === "wifi" || state.type === "ethernet";
   const { network: was, serverDown } = useOffline.getState();
-  const online = network && !serverDown;
+  const online = network && !serverDown && !useAuth.getState().expired;
   useOffline.setState({ network, online, wifi, ...(online ? {} : { phase: "offline" as const }) });
   if (network && (!was || serverDown)) void sync("network");
   else if (online) void runQueue();
@@ -603,7 +605,7 @@ function setServerDown(down: boolean) {
   clearTimeout(serverRetry);
   serverRetry = undefined;
   const { network } = useOffline.getState();
-  useOffline.setState({ serverDown: down, online: network && !down, ...(down ? { phase: "offline" as const } : {}) });
+  useOffline.setState({ serverDown: down, online: network && !down && !useAuth.getState().expired, ...(down ? { phase: "offline" as const } : {}) });
   if (down) serverRetry = setTimeout(() => void sync("server-retry"), 20_000);
 }
 
@@ -616,8 +618,15 @@ export function startOffline(): () => void {
   });
   const net = NetInfo.addEventListener(state => !stopped && applyNet(state));
   const app = AppState.addEventListener("change", state => { if (state === "active") void sync("foreground"); });
+  // A revoked sign-in is listening-only until the owner signs in again.
+  const auth = useAuth.subscribe((state, previous) => {
+    if (state.expired === previous.expired) return;
+    const { network, serverDown } = useOffline.getState();
+    useOffline.setState({ online: network && !serverDown && !state.expired, ...(state.expired ? { phase: "offline" as const } : {}) });
+    if (!state.expired && state.token) void sync("signin");
+  });
   void import("@/lib/query").then(m => m.onServerUnreachable(() => { if (!useOffline.getState().serverDown) void sync("unreachable"); }));
-  return () => { stopped = true; net(); app.remove(); pauseDownloads(); };
+  return () => { stopped = true; net(); app.remove(); auth(); pauseDownloads(); };
 }
 
 /** One-shot work for the OS background task: load, sync metadata and download for a limited time. */

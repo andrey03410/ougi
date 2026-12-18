@@ -181,7 +181,7 @@ export function LibraryScreen() {
 
   // ---------------------------------------------------------------- header
   const [headerHeight, setHeaderHeight] = useState(0);
-  const subtitle = !online ? `Без сети · ${snapshotOrder.length.toLocaleString("ru-RU")} ${mediaWord(snapshotOrder.length)} на телефоне`
+  const subtitle = !online ? `Офлайн · снимок из ${snapshotOrder.length.toLocaleString("ru-RU")} ${plural(snapshotOrder.length, "записи", "записей", "записей")}`
     : serverRefused ? "Список из снимка на телефоне"
     : `${(libraryTotal.current || snapshotOrder.length).toLocaleString("ru-RU")} ${mediaWord(libraryTotal.current || snapshotOrder.length)} · ${catalog.active.length.toLocaleString("ru-RU")} ${plural(catalog.active.length, "тег", "тега", "тегов")}`;
   const note = online && serverRefused
