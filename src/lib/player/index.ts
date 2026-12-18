@@ -29,10 +29,14 @@ export type PlayEntry = {
 };
 
 export function entryFromItem(item: ItemDto): PlayEntry {
-  const offline = useOffline.getState().snapshot[item.id];
-  if (offline) return { ...entryFromOffline(offline), favorite: item.favorite };
   const own = item.sources.find(s => s.id === item.preferredSourceId && s.fileId) ?? item.sources.find(s => s.provider === "local" && s.fileId && s.status !== "unavailable");
   const youtube = item.sources.find(s => s.provider === "youtube" && s.externalId);
+  const offline = useOffline.getState().snapshot[item.id];
+  // The offline snapshot knows the files; a record without its own file still plays from YouTube online.
+  if (offline) {
+    const entry = { ...entryFromOffline(offline), favorite: item.favorite };
+    return entry.audioUrl || own ? entry : { ...entry, youtubeId: youtube?.externalId ?? null, artwork: entry.artwork ?? youtube?.thumbnail ?? null };
+  }
   const tags = item.tags.filter(t => t.group === "artist" || t.group === "source").map(t => t.name);
   const video = own?.mime?.startsWith("video/") ? (own.streamUrl ?? `/files/${own.fileId}`) : null;
   return {
@@ -151,11 +155,21 @@ function applyCurrent(index: number, trigger: "manual" | "advance" | "repeat", l
   const resolved = sourceOf(entry);
   usePlayer.setState({ index, origin: resolved?.origin ?? null, error: null, youtube: !resolved && !!entry.youtubeId, position: 0 });
   if (resolved) {
-    // setActiveForLockScreen already carries the metadata; the service binds asynchronously.
-    if (!lockScreenFresh) engine?.updateLockScreenMetadata(lockMetadata(entry));
+    // setActiveForLockScreen already carries the metadata, and the playback service binds
+    // asynchronously, so an update right after activation would only be dropped with a warning.
+    if (!lockScreenFresh && lockScreenSince && Date.now() - lockScreenSince > 2000)
+      engine?.updateLockScreenMetadata(lockMetadata(entry));
     recordListening.start(entry, playlistId, trigger, useAuth.getState().user?.id);
   }
   persistQueue();
+}
+
+/** When the lock screen controls were last activated; 0 while a restored queue has not played yet. */
+let lockScreenSince = 0;
+
+function activateLockScreen(entry: PlayEntry) {
+  engine?.setActiveForLockScreen(true, lockMetadata(entry), { showNextTrack: true, showPreviousTrack: true });
+  lockScreenSince = Date.now();
 }
 
 function rebuildEngine(startIndex: number, autoplay: boolean) {
@@ -175,8 +189,10 @@ function rebuildEngine(startIndex: number, autoplay: boolean) {
   const entry = entries[startIndex];
   if (target >= 0) {
     engine!.skipTo(target);
-    engine!.setActiveForLockScreen(true, lockMetadata(entry!), { showNextTrack: true, showPreviousTrack: true });
-    if (autoplay) engine!.play();
+    if (autoplay) {
+      activateLockScreen(entry!);
+      engine!.play();
+    } else lockScreenSince = 0;
   }
   applyCurrent(startIndex, "manual", target >= 0);
   if (autoplay && target < 0 && entry && !entry.youtubeId)
@@ -222,6 +238,7 @@ export function toggle() {
   if (playing) engine.pause();
   else {
     if (engine.trackCount === 0 && entries.length) { rebuildEngine(index, true); return; }
+    if (!lockScreenSince && entries[index]) activateLockScreen(entries[index]);
     engine.play();
   }
 }
@@ -359,6 +376,7 @@ export function clearQueue() {
   engine?.pause();
   engine?.clear();
   engine?.clearLockScreenControls();
+  lockScreenSince = 0;
   engineMap = [];
   usePlayer.setState({ entries: [], index: -1, playing: false, position: 0, duration: 0, original: null, youtube: false, origin: null });
   persistQueue();

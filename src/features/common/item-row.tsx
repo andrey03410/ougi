@@ -1,6 +1,6 @@
-import { CheckCircle2, CircleDashed, Film, Heart, MonitorPlay } from "lucide-react-native";
+import { AudioLines, CheckCircle2, CircleDashed, Film, Heart, MonitorPlay, Play } from "lucide-react-native";
 import { memo } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import { useCurrent, usePlayer } from "@/lib/player";
 import { useOffline } from "@/lib/offline";
 import { formatDuration } from "@/lib/format";
@@ -46,7 +46,7 @@ export const ItemRow = memo(function ItemRow({ item, onPress, onLongPress, selec
       <Cover uri={localArtwork ?? item.artwork} seed={item.title} size={48} dimmed={unavailable}>
         {isCurrent ? (
           <View style={styles.nowPlaying}>
-            {playing ? <ActivityIndicator size="small" color={colors.text} /> : <Text style={{ color: colors.text }}>❚❚</Text>}
+            {playing ? <AudioLines size={22} color={colors.text} accessibilityLabel="Играет" /> : <Play size={20} color={colors.text} fill={colors.text} accessibilityLabel="На паузе" />}
           </View>
         ) : null}
       </Cover>

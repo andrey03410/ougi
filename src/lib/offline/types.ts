@@ -39,7 +39,8 @@ export type OfflineLibrary = { revision: string; generatedAt?: string; items: Of
 export type SubscriptionKind = "all" | "playlist" | "item";
 export type Subscription = { kind: SubscriptionKind; target: string; video: boolean; title: string; createdAt: number };
 export type FileRole = "audio" | "video" | "artwork";
-export type FileState = "queued" | "downloading" | "done" | "failed" | "paused";
+/** absent: the server has no such file (a record without artwork); not an error. */
+export type FileState = "queued" | "downloading" | "done" | "failed" | "paused" | "absent";
 export type FileRow = {
   key: string; itemId: string; fileId: string; role: FileRole; url: string; bytes: number | null; hash: string | null;
   path: string; state: FileState; downloaded: number; error: string | null; updatedAt: number;

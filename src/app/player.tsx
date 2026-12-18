@@ -27,7 +27,8 @@ export default function PlayerScreen() {
   const error = usePlayer(s => s.error);
   const index = usePlayer(s => s.index);
   const count = usePlayer(s => s.entries.length);
-  const snapshotHas = useOffline(s => !!entry && !!s.snapshot[entry.id]);
+  // Records without their own file (YouTube only) cannot be downloaded (В3).
+  const snapshotHas = useOffline(s => !!entry && !!s.snapshot[entry.id]?.playable);
   const [queue, setQueue] = useState(false);
   const size = Math.min(width - space.xl * 2, 420);
   const close = () => (router.canGoBack() ? router.back() : router.replace("/"));

@@ -32,7 +32,7 @@ export default function DevicesScreen() {
       {!online && !query.data ? <NeedNetwork /> : (
         <ScrollBody refreshing={query.isRefetching} onRefresh={online ? () => void query.refetch() : undefined}>
           <Text variant="small">Телефоны, где вы вошли в приложение Ougi. Отключите тот, что потерян или больше не нужен.</Text>
-          <Group title={`Подключённые устройства · ${devices.length} активно`}>
+          <Group title={query.error ? "Подключённые устройства" : `Подключённые устройства · ${devices.length} активно`}>
             {query.isLoading ? <View style={{ padding: space.lg }}><LoadingRows count={2} /></View> : null}
             {query.error ? <ErrorState error={query.error} onRetry={() => void query.refetch()} /> : null}
             {devices.map(device => (

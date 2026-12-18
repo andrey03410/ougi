@@ -137,6 +137,7 @@ async function rebuildLocal() {
     for (const row of list) {
       if (row.state === "done") { bytes += row.bytes ?? row.downloaded; files++; }
       else if (row.state === "failed") failed++;
+      else if (row.state === "absent") continue;
       else { queued++; queuedBytes += Math.max(0, (row.bytes ?? 0) - row.downloaded); }
     }
   }
@@ -275,7 +276,7 @@ async function doReconcile() {
         const row = existing.get(file.key)!;
         if (row.state !== "done" && row.url !== file.url)
           await database.runAsync("UPDATE files SET url = ?, state = 'queued', error = NULL WHERE key = ?", file.url, file.key);
-        else if (row.state === "failed" && now - row.updatedAt > 60_000)
+        else if ((row.state === "failed" && now - row.updatedAt > 60_000) || (row.state === "absent" && now - row.updatedAt > 86_400_000))
           await database.runAsync("UPDATE files SET state = 'queued', error = NULL WHERE key = ?", file.key);
         continue;
       }
@@ -394,8 +395,10 @@ async function download(row: FileRow) {
     try { if (part.exists) part.delete(); } catch { /* ignore */ }
     const message = error instanceof Error ? error.message : String(error);
     const status = /\b(401|403|404)\b/.exec(message)?.[1];
+    // A record may simply have no artwork: that is not a failed download.
+    const absent = !aborted && row.role === "artwork" && status === "404";
     await database.runAsync("UPDATE files SET state = ?, error = ?, downloaded = 0, updated_at = ? WHERE key = ?",
-      aborted ? "queued" : "failed", aborted ? null : status === "404" ? "Файл больше не доступен на сервере" : message, Date.now(), row.key);
+      aborted ? "queued" : absent ? "absent" : "failed", aborted || absent ? null : status === "404" ? "Файл больше не доступен на сервере" : message, Date.now(), row.key);
     if (status === "401") useAuth.setState({ expired: true });
     if (aborted) throw error;
   } finally {

@@ -7,10 +7,12 @@ import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import * as SystemUI from "expo-system-ui";
 import { useEffect } from "react";
+import { View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { restoreSession, useAuth } from "@/lib/auth";
-import { startOffline } from "@/lib/offline";
+import { StackMiniPlayer } from "@/features/player/stack-mini-player";
+import { onSync, startOffline } from "@/lib/offline";
 import { startPlayer } from "@/lib/player";
 import { queryClient } from "@/lib/query";
 import { colors } from "@/ui/theme";
@@ -29,7 +31,10 @@ export default function RootLayout() {
   useEffect(() => {
     if (!ready || !token) return;
     startPlayer();
-    return startOffline();
+    // Screens show what the server has now: a synced playlist or record refreshes in place.
+    const stopRefresh = onSync(() => queryClient.invalidateQueries());
+    const stopOffline = startOffline();
+    return () => { stopRefresh(); stopOffline?.(); };
   }, [ready, token]);
   useEffect(() => {
     if (fontsLoaded && ready) SplashScreen.hideAsync().catch(() => undefined);
@@ -40,6 +45,7 @@ export default function RootLayout() {
       <SafeAreaProvider>
         <QueryClientProvider client={queryClient}>
           <StatusBar style="light" />
+          <View style={{ flex: 1 }}>
           <Stack screenOptions={{
             headerStyle: { backgroundColor: colors.bg }, headerTintColor: colors.text, headerShadowVisible: false,
             headerTitleStyle: { fontFamily: "Onest_600SemiBold" }, contentStyle: { backgroundColor: colors.bg },
@@ -71,6 +77,8 @@ export default function RootLayout() {
               <Stack.Screen name="login" options={{ headerShown: false }} />
             </Stack.Protected>
           </Stack>
+          {token ? <StackMiniPlayer /> : null}
+          </View>
         </QueryClientProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
