@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import cookie from "@fastify/cookie";
 import type { Config } from "./config.ts";
-import { TokenError, type Flow, type Identity, type Person } from "./identity.ts";
+import { IssuerUnavailable, TokenError, type Flow, type Identity, type Person } from "./identity.ts";
 import { AccessError, type Account } from "./kaname.ts";
 import { downloadPage, messagePage } from "./page.ts";
 import { currentRelease } from "./release.ts";
@@ -39,6 +39,7 @@ export async function makeApp({ config, identity, account }: Deps) {
   app.setErrorHandler((error, _req, reply) => {
     if (error instanceof AccessError) return reply.code(error.statusCode).send({ message: error.message });
     if (error instanceof TokenError) return reply.code(401).send({ code: "token_invalid", message: error.message });
+    if (error instanceof IssuerUnavailable) return reply.code(503).send({ code: "issuer_unavailable", message: error.message });
     const status = typeof (error as { statusCode?: unknown }).statusCode === "number" ? (error as { statusCode: number }).statusCode : 500;
     if (status >= 500) console.error(JSON.stringify({ event: "request_failed", message: (error as Error).message }));
     return reply.code(status).send({ message: status >= 500 ? "Сервис временно недоступен." : "Не удалось обработать запрос." });

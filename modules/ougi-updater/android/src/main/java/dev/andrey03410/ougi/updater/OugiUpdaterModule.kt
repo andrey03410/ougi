@@ -63,6 +63,8 @@ class OugiUpdaterModule : Module() {
     }
 
     AsyncFunction("install") { path: String, sha256: String, promise: Promise ->
+      if (pendingPromise != null) return@AsyncFunction promise.resolve("failed:busy")
+      var sessionId = -1
       try {
         val file = File(Uri.parse(path).path ?: path)
         if (!file.isFile) return@AsyncFunction promise.resolve("failed:missing")
@@ -73,7 +75,7 @@ class OugiUpdaterModule : Module() {
         params.setAppPackageName(context.packageName)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
           params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
-        val sessionId = installer.createSession(params)
+        sessionId = installer.createSession(params)
         installer.openSession(sessionId).use { session ->
           session.openWrite("ougi.apk", 0, file.length()).use { output ->
             file.inputStream().use { input -> input.copyTo(output) }
@@ -87,6 +89,8 @@ class OugiUpdaterModule : Module() {
         }
       } catch (error: Exception) {
         pendingPromise = null
+        // A session that was never committed would stay on the device until the next reboot.
+        if (sessionId != -1) runCatching { context.packageManager.packageInstaller.abandonSession(sessionId) }
         promise.resolve("failed:" + (error.message ?: error.javaClass.simpleName))
       }
     }

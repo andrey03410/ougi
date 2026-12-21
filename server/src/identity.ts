@@ -5,6 +5,11 @@ import type { Config } from "./config.ts";
 export type Person = { subject: string; login: string };
 export type Flow = { state: string; nonce: string; verifier: string };
 export class TokenError extends Error {}
+/** Kaname's keys cannot be fetched: an outage, not a bad token (503, the app keeps its token). */
+export class IssuerUnavailable extends Error {}
+
+// jose errors about the token itself; a key-set timeout or a broken key set is an outage.
+const issuerTrouble = new Set(["ERR_JWKS_TIMEOUT", "ERR_JWKS_INVALID"]);
 
 /** Sign-in of the site (client `ougi`) and verification of app tokens (client `ougi-app`). */
 export type Identity = {
@@ -18,7 +23,7 @@ export function appTokenVerifier(options: { issuer: string; audience: string; ap
   return async (token: string): Promise<Person> => {
     try {
       const { payload } = await jwtVerify(token, await options.keys(), {
-        issuer: options.issuer, audience: options.audience, algorithms: ["RS256", "ES256", "PS256"],
+        issuer: options.issuer, audience: options.audience, algorithms: ["RS256", "ES256", "PS256"], requiredClaims: ["exp", "sub"],
       });
       if (payload.azp !== options.appClientId) throw new TokenError("Токен выдан другому приложению");
       if (!payload.sub) throw new TokenError("В токене нет subject");
@@ -26,7 +31,10 @@ export function appTokenVerifier(options: { issuer: string; audience: string; ap
       return { subject: payload.sub, login };
     } catch (error) {
       if (error instanceof TokenError) throw error;
-      throw new TokenError("Токен недействителен или истёк");
+      const code = (error as { code?: unknown }).code;
+      if (typeof code === "string" && code.startsWith("ERR_J") && !issuerTrouble.has(code))
+        throw new TokenError("Токен недействителен или истёк");
+      throw new IssuerUnavailable("Kaname сейчас недоступен");
     }
   };
 }
@@ -45,7 +53,7 @@ export function keycloakIdentity(config: Config): Identity {
   const keys = async () => {
     if (keySet) return keySet;
     const jwksUri = (await discovery()).serverMetadata().jwks_uri;
-    if (!jwksUri) throw new TokenError("Издатель не публикует ключи");
+    if (!jwksUri) throw new IssuerUnavailable("Издатель не публикует ключи");
     keySet = createRemoteJWKSet(new URL(jwksUri));
     return keySet;
   };

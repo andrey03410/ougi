@@ -20,7 +20,7 @@ export type StorageUsage = {
 };
 export type CleanupResult = StorageUsage["cleanable"] & { failedCount: number };
 
-export type ApiTokenRow = { id: string; name: string; kind: "agent" | "device"; createdAt: string; lastUsedAt: string | null };
+export type ApiTokenRow = { id: string; name: string; createdAt: string };
 
 export type KanameRole = "user" | "admin" | "overlord";
 export type KanameAccount = {

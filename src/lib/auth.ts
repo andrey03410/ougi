@@ -46,6 +46,9 @@ type AuthState = {
 export const useAuth = create<AuthState>(() => ({ ready: false, token: null, user: null, expired: false }));
 
 let expiresAt = 0;
+/** Bumped by sign-in and sign-out: a refresh started for an older session must not touch the new one. */
+let generation = 0;
+const RETRY_MS = 5 * 60 * 1000;
 let lifetimeMs = REFRESH_AHEAD_MS * 6;
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -126,6 +129,7 @@ async function tokenRequest(issuer: string, form: Record<string, string>): Promi
  * access token and an offline refresh token (no expiry, О4).
  */
 export async function signInWithKaname(): Promise<void> {
+  generation++;
   const settings = await signInSettings();
   clientId = settings.clientId;
   const verifier = base64url(Crypto.getRandomBytes(48));
@@ -184,6 +188,7 @@ let refreshing: Promise<boolean> | null = null;
  */
 export function refreshTokens(): Promise<boolean> {
   refreshing ??= (async () => {
+    const started = generation;
     const issuer = getIssuer();
     const refresh = await SecureStore.getItemAsync(REFRESH_KEY);
     if (!issuer || !refresh) return false;
@@ -193,24 +198,30 @@ export function refreshTokens(): Promise<boolean> {
     } catch {
       return false;
     }
+    // Signed out or signed in again meanwhile: this answer belongs to a session that no longer exists.
+    if (started !== generation) return false;
     if (result.status === 200 && result.data?.access_token) {
       await storeTokens(result.data);
       return true;
     }
-    if (result.status === 400 || result.status === 401) markExpired();
+    // Only a refused sign-in ends it (revoked, suspended, session gone); other errors are an outage.
+    if (result.data?.error === "invalid_grant") markExpired();
     return false;
   })().finally(() => { refreshing = null; });
   return refreshing;
 }
 
-function scheduleRefresh() {
+function scheduleRefresh(delay?: number) {
   clearTimeout(refreshTimer);
-  const wait = Math.max(0, expiresAt - refreshAhead() - Date.now());
+  const wait = delay ?? Math.max(0, expiresAt - refreshAhead() - Date.now());
   // Long timers are unreliable in the background: wake at least every 30 minutes, renew only when due.
-  // The app also checks on resume (ensureFreshToken).
-  refreshTimer = setTimeout(() => {
-    if (Date.now() > expiresAt - refreshAhead()) void refreshTokens();
-    else scheduleRefresh();
+  // The app also checks on resume (ensureFreshToken). storeTokens re-arms after a renewal;
+  // a failed attempt (no network, Keycloak down) tries again in 5 minutes.
+  refreshTimer = setTimeout(async () => {
+    if (Date.now() <= expiresAt - refreshAhead()) return scheduleRefresh();
+    const renewed = await refreshTokens();
+    const { token, expired } = useAuth.getState();
+    if (!renewed && token && !expired) scheduleRefresh(RETRY_MS);
   }, Math.min(wait, 30 * 60 * 1000));
 }
 
@@ -224,6 +235,7 @@ AppState.addEventListener("change", state => { if (state === "active") void ensu
 
 /** Ends the Kaname session of this phone and forgets the tokens. */
 export async function forgetSession() {
+  generation++;
   const issuer = getIssuer();
   const refresh = await SecureStore.getItemAsync(REFRESH_KEY);
   if (issuer && refresh)

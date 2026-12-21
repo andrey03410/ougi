@@ -27,12 +27,19 @@ jobs:
         working-directory: server
         run: npm ci && npm test && npm run typecheck
 
-  # Release APK, signed with the Ougi key; only main builds one (pull requests have no secrets).
-  apk:
+  # Release APK, signed with the Ougi key, baked into the site image; only main builds one
+  # (pull requests have no secrets). One job: the APK never becomes a downloadable run artifact,
+  # it is handed out only by the site behind Kaname sign-in.
+  image:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: check
     runs-on: ubuntu-latest
     environment: production
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}:${{ github.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -61,29 +68,6 @@ jobs:
           trap 'rm -f "$OUGI_KEYSTORE_PATH"' EXIT
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$OUGI_KEYSTORE_PATH"
           scripts/build-release.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: release
-          path: server/release/
-          retention-days: 7
-
-  image:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    needs: apk
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-    env:
-      IMAGE: ghcr.io/${{ github.repository }}:${{ github.sha }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: release
-          path: server/release/
       - name: Build Linux image
         run: |
           docker build --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \

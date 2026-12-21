@@ -8,7 +8,7 @@ import {
 import { authHeaders } from "./api";
 import { refreshTokens, useAuth } from "./auth";
 import { getOugiUrl } from "./config";
-import { downloadNetworkAllowed } from "./offline";
+import { downloadNetworkAllowed, useOffline } from "./offline";
 import { usePlayer } from "./player";
 
 /** Release of the Ougi site (Ougi 02, T04). */
@@ -86,7 +86,8 @@ export function checkForUpdates(force = false): Promise<void> {
         useUpdates.setState({ phase: "ready" });
         return;
       }
-      if (!downloadNetworkAllowed()) {
+      // A required update is fetched on any network: without it the services do not work.
+      if (!downloadNetworkAllowed() && !required) {
         useUpdates.setState({ phase: "waiting-network" });
         return;
       }
@@ -122,7 +123,8 @@ export function checkForUpdates(force = false): Promise<void> {
 export async function installUpdate(byOwner = false): Promise<void> {
   const { phase, latest } = useUpdates.getState();
   if (!latest || (phase !== "ready" && phase !== "error")) return;
-  if (!byOwner && usePlayer.getState().playing) return;
+  // The update restarts the app: not while music plays or files are being downloaded.
+  if (!byOwner && (usePlayer.getState().playing || useOffline.getState().phase === "files")) return;
   const file = apkFile(latest);
   if (!file.exists) return void checkForUpdates(true);
   if (!canRequestInstalls()) {

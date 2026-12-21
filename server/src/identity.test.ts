@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from "jose";
-import { appTokenVerifier, TokenError } from "./identity.ts";
+import { appTokenVerifier, IssuerUnavailable, TokenError } from "./identity.ts";
 
 const issuer = "https://id.example.test/realms/kaname";
 
@@ -30,4 +30,11 @@ test("rejects a foreign key, audience, client and an expired token", async () =>
     .setIssuer(issuer).setAudience("ougi").setSubject("s").setExpirationTime("5m").sign(new Uint8Array(32))), TokenError);
   await assert.rejects(verify(await sign({}, undefined, "5m", ["hibiki"])), TokenError);
   await assert.rejects(verify(await sign({}, undefined, "-1m")), TokenError);
+});
+
+test("an unreachable Kaname is an outage, not an invalid token", async () => {
+  const { sign } = await setup();
+  const down = appTokenVerifier({ issuer, audience: "ougi", appClientId: "ougi-app",
+    keys: async () => { throw new TypeError("fetch failed"); } });
+  await assert.rejects(down(await sign({})), IssuerUnavailable);
 });
