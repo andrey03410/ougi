@@ -1,0 +1,6 @@
+{
+  "platforms": ["android"],
+  "android": {
+    "modules": ["dev.andrey03410.ougi.updater.OugiUpdaterModule"]
+  }
+}
