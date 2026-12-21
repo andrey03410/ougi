@@ -63,7 +63,7 @@ export async function makeApp({ config, identity, account }: Deps) {
     return account(person.subject);
   }
 
-  app.get("/healthz", async () => ({ status: "ok" }));
+  app.get("/healthz", async () => ({ status: "ok", release: (await currentRelease(config.releaseDir)) !== null }));
   app.get("/", async (_req, reply) => reply.redirect("/download"));
   app.get<{ Params: { name: string } }>("/assets/:name", async (req, reply) => {
     const type = ASSETS[req.params.name];
@@ -133,7 +133,7 @@ export async function makeApp({ config, identity, account }: Deps) {
     if (!current) return reply.code(404).send({ message: "Сборка ещё не выложена." });
     return reply.type("application/vnd.android.package-archive")
       .header("Content-Length", String(current.release.size))
-      .header("Content-Disposition", `attachment; filename="ougi-${current.release.versionName.replace(/[^\w.-]+/g, "-")}.apk"`)
+      .header("Content-Disposition", `attachment; filename="ougi-${current.release.versionName.replace(/[^\w.]+/g, "-").replace(/^-+|-+$/g, "")}.apk"`)
       .send(createReadStream(current.apk));
   }
   app.get("/download/ougi.apk", async (req, reply) => {

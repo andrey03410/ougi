@@ -37,7 +37,7 @@ export function downloadPage(login: string, release: Release | null) {
     <dt>Размер</dt><dd>${escape(megabytes(release.size))}</dd>
   </dl>
   <a class="button" href="/download/ougi.apk" download>Скачать APK</a>
-  <p class="note">SHA-256: ${escape(release.sha256)}</p>
+  <p class="note hash">SHA-256: ${escape(release.sha256)}</p>
 </section>`
     : `<section class="card"><p class="error">Сборка приложения ещё не выложена. Загляните позже.</p></section>`;
   return layout("Ougi для Android", `${download}

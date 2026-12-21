@@ -61,7 +61,7 @@ test("signed-in visitor sees the release and downloads the APK", async () => {
   const file = await app.inject({ url: "/download/ougi.apk", headers: { cookie: sessionCookie } });
   assert.equal(file.statusCode, 200);
   assert.equal(file.headers["content-type"], "application/vnd.android.package-archive");
-  assert.match(String(file.headers["content-disposition"]), /ougi-0\.2\.0-42-\.apk|ougi-0\.2\.0-42\.apk|ougi-0\.2\.0-\(42\)/);
+  assert.equal(file.headers["content-disposition"], 'attachment; filename="ougi-0.2.0-42.apk"');
   assert.deepEqual(file.rawPayload, apk);
 });
 
