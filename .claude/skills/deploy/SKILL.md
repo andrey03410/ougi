@@ -13,7 +13,7 @@ Ougi выдаётся одним образом `ghcr.io/andrey03410/ougi:<sha>`
 ## Порядок
 
 1. **Что выдаём.** SHA `main` после слияния задачи `/feature`; CI `Production` на
-   этом SHA зелёный: `check` → `apk` → `image` (образ опубликован). `deploy` сам не
+   этом SHA зелёный: `check` → `image` (APK собран и запечён в опубликованный образ). `deploy` сам не
    идёт: `AUTO_DEPLOY` не задан.
 2. **Парные задачи первыми.** Если менялся контракт Kaname или сервиса — сначала
    их выдача по их скиллам deploy, потом Ougi. Старая форма API не поддерживается:
@@ -54,7 +54,12 @@ sha>` (образ ещё лежит, пункт 5). Телефоны не отк
   запросы с `Authorization: Bearer ey…` (JWT Kaname) идут в Hibiki без удаления
   заголовка.
 - `env/ougi.env` — из `/srv/kaname/env/ougi.env` (`configure-identity.py --ougi
-  --ougi-url https://<PUBLIC_HOST>:8448`) плюс `OUGI_SESSION_SECRET`; права 600.
+  --ougi-url https://<PUBLIC_HOST>:8448`, там же `OUGI_SESSION_SECRET`), переносится
+  `python3 /srv/kaname/enable-site.py ougi --activate`; права 600.
+- Видимость пакета `ghcr.io/andrey03410/ougi`: в образе лежит APK, поэтому пакет
+  должен быть приватным (GitHub → Packages → ougi → Package settings → Change
+  visibility). Меняет только владелец: у `gh` нет прав на пакеты. Сервер тянет образ
+  токеном выкладки, приватность ему не мешает.
 - `authorized_keys`: `restrict,command="/srv/friends/receive.sh ougi"` — ключ
   `github-production-ougi`; секреты репозитория `DEPLOY_SSH_KEY`,
   `DEPLOY_SSH_KNOWN_HOSTS`, переменная `DEPLOY_HOST`.

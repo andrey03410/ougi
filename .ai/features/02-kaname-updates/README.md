@@ -2,7 +2,7 @@
 id: 02
 title: Вход через Kaname, сайт Ougi и автообновление
 track: product
-stage: build
+stage: review
 branch: codex/02-kaname-updates
 pr:
 paired: https://github.com/andrey03410/kaname/tree/main/.ai/features/07-ougi-app, https://github.com/andrey03410/hibiki/tree/main/.ai/features/35-kaname-app-tokens
