@@ -1,0 +1,127 @@
+name: Production
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npx tsc --noEmit
+      - name: Site checks
+        working-directory: server
+        run: npm ci && npm test && npm run typecheck
+
+  # Release APK, signed with the Ougi key, baked into the site image; only main builds one
+  # (pull requests have no secrets). One job: the APK never becomes a downloadable run artifact,
+  # it is handed out only by the site behind Kaname sign-in.
+  image:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: check
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - run: npm ci
+      - name: Build signed release
+        env:
+          KEYSTORE_BASE64: ${{ secrets.OUGI_KEYSTORE_BASE64 }}
+          OUGI_KEYSTORE_PASSWORD: ${{ secrets.OUGI_KEYSTORE_PASSWORD }}
+          OUGI_KEY_ALIAS: ${{ secrets.OUGI_KEY_ALIAS }}
+          OUGI_KEY_PASSWORD: ${{ secrets.OUGI_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${KEYSTORE_BASE64:?}"
+          export OUGI_KEYSTORE_PATH="$RUNNER_TEMP/ougi-release.jks"
+          trap 'rm -f "$OUGI_KEYSTORE_PATH"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$OUGI_KEYSTORE_PATH"
+          scripts/build-release.sh
+      - name: Build Linux image
+        run: |
+          docker build --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" --tag "$IMAGE" server
+      - name: Check container startup
+        run: |
+          set -euo pipefail
+          docker run -d --name production-smoke -p 127.0.0.1:18448:8080 \
+            -e OUGI_PUBLIC_URL=http://localhost:18448 -e OUGI_SESSION_SECRET=smoke-secret-smoke-secret-smoke-secret \
+            -e KANAME_OIDC_ISSUER=http://localhost:1/realms/kaname -e KANAME_OIDC_CLIENT_SECRET=smoke \
+            -e KANAME_URL=http://localhost:1 -e KANAME_SERVICE_TOKEN=smoke-token-smoke-token-smoke-token "$IMAGE"
+          trap 'docker logs production-smoke; docker rm -f production-smoke' EXIT
+          for attempt in {1..30}; do
+            if curl --fail --silent --max-time 2 http://127.0.0.1:18448/healthz | grep -q '"release":true'; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - name: Publish commit image
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: |
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE"
+
+  deploy:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && vars.AUTO_DEPLOY == 'true'))
+    needs: image
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      packages: read
+    concurrency:
+      group: production
+      queue: max
+    env:
+      REGISTRY_TOKEN: ${{ github.token }}
+      DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+      DEPLOY_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+      DEPLOY_HOST_KEY: ${{ secrets.DEPLOY_SSH_KNOWN_HOSTS }}
+    steps:
+      - name: Activate image on VPS
+        run: |
+          set -euo pipefail
+          : "${DEPLOY_HOST:?}" "${DEPLOY_KEY:?}" "${DEPLOY_HOST_KEY:?}"
+          main_sha=$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" refs/heads/main | cut -f1)
+          if [[ "$main_sha" != "$GITHUB_SHA" ]]; then
+            echo 'A newer commit is already on main; run Production for that commit.' >&2
+            exit 1
+          fi
+          ssh_dir=$(mktemp -d)
+          trap 'rm -rf "$ssh_dir"' EXIT
+          umask 077
+          printf '%s\n' "$DEPLOY_KEY" > "$ssh_dir/key"
+          printf '%s\n' "$DEPLOY_HOST_KEY" > "$ssh_dir/known_hosts"
+          printf '%s\n' "$REGISTRY_TOKEN" | ssh -T -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$ssh_dir/known_hosts" \
+            -o ConnectTimeout=15 -i "$ssh_dir/key" "root@$DEPLOY_HOST" "release $GITHUB_SHA $GITHUB_ACTOR"

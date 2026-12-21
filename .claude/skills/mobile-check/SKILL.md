@@ -26,40 +26,46 @@ description: Используй для живой проверки Ougi на And
 - ffmpeg в системе нет — бери `../hibiki/node_modules/ffmpeg-static/ffmpeg`.
   Картинки — `sips` (ImageMagick и PIL нет).
 
-## 1. Стенд Hibiki
+## 1. Стенд: Kaname + сайт Ougi + Hibiki
 
-Проверяем против **отдельного стенда**, не прода и не dev-базы владельца
-(правила Hibiki: прод — только чтение). Стенд — своя БД и хранилище в
-`../hibiki/storage/verification/<задача>/stand`, учётные записи —
-`npm run account -- <login>` с `STORAGE_DIR`/`DATABASE_URL` стенда (пароль —
-в `stand/accounts/<login>.json`). Нужны: аудио разных форматов (FLAC 24 бит,
-MP3, AAC), видео, песня с видеорядом, запись только с YouTube, запись без
-обложки, 2–3 плейлиста.
+С задачи 02 приложение входит через Kaname (Keycloak), поэтому стенд — вся
+цепочка, без прода и dev-баз владельца. Всё в `storage/stand/` (вне git), порты
+1950x–1958x. Эмулятор Android ходит на те же `localhost`-адреса через
+`adb reverse`: тогда `iss` токена совпадает у телефона, сайта и Hibiki.
 
-`PUBLIC_URL` сервера должен совпадать с адресом, по которому его видит
-устройство: на него ведёт страница входа и возврат `ougi://auth`. Поэтому **два
-сервера на одной БД**:
+| Что | Как | Порт |
+|---|---|---|
+| Postgres 17 | Docker `ougi-stand-db`, сеть `ougi-stand`, `../kaname/deploy/init-db.sh` | 19532 |
+| Keycloak 26.8.2 | Docker `ougi-stand-kc`, `start --import-realm`, `KC_HOSTNAME=http://localhost:19580` | 19580 |
+| Kaname | `../kaname`: `prisma migrate deploy`, `npm run build`, `node dist/server/bootstrap.js < accounts.json`, `node dist/server/index.js` | 19500 |
+| Hibiki | `../hibiki`: `tsx apps/server/src/main.ts` + worker, `STORAGE_DIR`/`DATABASE_URL` стенда | 19504 |
+| Сайт Ougi | `server/`: `node --import tsx src/main.ts`, `OUGI_RELEASE_DIR=storage/stand/release` | 19548 |
 
-```bash
-cd ../hibiki; ST=$PWD/storage/verification/<задача>/stand
-# Android: эмулятор видит хост как 10.0.2.2
-PORT=8791 HOST=127.0.0.1 PUBLIC_URL=http://10.0.2.2:8791 STORAGE_DIR=$ST DATABASE_URL=file:$ST/hibiki.db KANAME_ENABLED=false \
-  npx tsx --env-file-if-exists=.env apps/server/src/main.ts >> $ST/server.log 2>&1 &
-# iOS: симулятор видит хост как localhost
-PORT=8792 HOST=127.0.0.1 PUBLIC_URL=http://localhost:8792 STORAGE_DIR=$ST DATABASE_URL=file:$ST/hibiki.db KANAME_ENABLED=false \
-  npx tsx --env-file-if-exists=.env apps/server/src/main.ts >> $ST/server-ios.log 2>&1 &
-# worker — один на стенд (замена файлов, задания)
-STORAGE_DIR=$ST DATABASE_URL=file:$ST/hibiki.db npx tsx --env-file-if-exists=.env apps/worker/src/main.ts >> $ST/worker.log 2>&1 &
-```
+1. Env и realm — из `python3 ../kaname/deploy/prepare.py storage/stand/prep localhost`,
+   затем `sed` адресов: `https://localhost:8447→http://localhost:19580`,
+   `:8446→19500`, `:8443→19504`, `:8448→19548`, `http://kaname:3000` и
+   `http://hibiki:8790` → `localhost`, `@kaname-db:5432→@localhost:19532`
+   (для Kaname) и `//kaname-db:5432→//ougi-stand-db:5432` (для Keycloak).
+   В `ougi.env` добавь `OUGI_SESSION_SECRET` (`openssl rand -hex 32`).
+2. Пароль тестового участника (`dimma` — у него доступ `hibiki: user`) задай через
+   admin API Keycloak (`reset-password`, `requiredActions: []`) и сохрани в
+   `storage/stand/env/test-login.env`. Вводи его только на стенде.
+3. Медиатека Hibiki — копия стенда прошлой задачи
+   (`../hibiki/storage/verification/ougi-01/stand` → `…/ougi-02/stand`),
+   `npm run db:deploy`, логин тестового пользователя переименовать в логин участника
+   Kaname и привязать: `npm run kaname:bind -- <User.id> <sub>` (логины обязаны
+   совпадать, иначе `identity_mismatch`).
+4. Android: `for p in 19580 19548 19504 19500; do adb reverse tcp:$p tcp:$p; done`
+   (после перезапуска эмулятора — заново). iOS-симулятор видит `localhost` сам.
+5. Сборка для стенда: `EXPO_PUBLIC_OUGI_URL=http://localhost:19548`.
 
-Адрес сервера вводится в поле на экране входа приложения (хранится в
-`expo-sqlite/kv-store`). Останавливай стенд по PID из `lsof -nP -iTCP:<порт>`,
-а не `pkill -f tsx…`: так можно убить чужой Hibiki.
+Останавливай процессы по PID (`lsof -nP -iTCP:<порт> -sTCP:LISTEN`), контейнеры —
+`docker rm -f ougi-stand-kc ougi-stand-db && docker network rm ougi-stand`.
+Чужие контейнеры (`atnext-*` и др.) не трогай.
 
-Изменения на сервере для сценариев синхронизации — через API стенда с cookie
-тестового входа: `PATCH /api/playlists/:id` (обязательны `title` и `definition`),
-замена файла — `POST /api/items/:id/replacements/preview` (multipart, один файл) →
-`POST …/replacements/:proposalId/confirm {acknowledgeExternalUse:true}`.
+Изменения на сервере для сценариев синхронизации — через API Hibiki:
+`PATCH /api/playlists/:id` (обязательны `title` и `definition`), замена файла —
+`POST /api/items/:id/replacements/preview` → `…/replacements/:proposalId/confirm`.
 
 ## 2. Сборка
 
@@ -114,19 +120,45 @@ npx expo start --dev-client --port 8082
 
 ## 4. Вход
 
-«Войти» открывает `/api/auth/device` стенда: Custom Tab в Android,
+«Войти через Kaname» берёт `{issuer, clientId}` с `<сайт Ougi>/api/config` и
+открывает страницу входа Keycloak: Custom Tab в Android,
 `ASWebAuthenticationSession` в iOS (системный запрос «Ougi хочет использовать
-localhost для входа» → «Продолжить»). Нет сессии сайта → форма входа Hibiki,
-затем страница «Войти в Ougi?» → «Разрешить» → возврат в приложение.
+localhost для входа» → «Продолжить»). После входа Keycloak возвращает
+`ougi://auth?code&state`, приложение меняет код на токены.
 
-- Тестовый пароль агент вводит **только** на стенде (`10.0.2.2`, `localhost`).
-- Android: при первом запуске Chrome показывает своё приветствие — «Use without
-  an account» / «No thanks». Текст — `adb shell input text '<...>'` (пробел — `%s`).
+- Тестовый пароль агент вводит **только** на стенде (`localhost`).
+- Android: при первом запуске Chrome показывает своё приветствие — «No thanks».
+  Поля формы Keycloak не видны в `uiautomator`: координаты — со снимка экрана.
+  Текст — `adb shell input text '<...>'`; после ошибки входа поле пароля сдвигается
+  вниз — бери координаты с нового снимка.
 - iOS: действие `text` инструмента симулятора не печатает в веб-листе входа.
   Обход: `xcrun simctl pbcopy <UDID> <<< '<значение>'`, долгое нажатие на поле →
   «Вставить». После входа очисти буфер (`pbcopy <<< ''`).
 - Android возвращает `ougi:///auth?...` (три косые) — это обрабатывает
   `src/app/+native-intent.tsx`.
+
+## 4а. Релиз и самообновление (Android)
+
+Самообновление работает только между сборками **одной подписи**, поэтому
+проверяется на release-сборках с ключом Ougi (`storage/signing/signing.env`):
+
+```bash
+set -a; . storage/signing/signing.env; set +a
+OUGI_VERSION_CODE=100 EXPO_PUBLIC_OUGI_URL=http://localhost:19548 scripts/build-release.sh
+cp server/release/* storage/stand/release/        # выпуск N на сайте стенда
+```
+
+1. Установка как у владельца: Chrome эмулятора → `http://localhost:19548/download` →
+   вход → «Скачать APK» → «Files» → «Загрузки» → APK → разрешить источник →
+   «Install». Установщик записи — `com.google.android.packageinstaller`.
+2. Сборка N+1 (`OUGI_VERSION_CODE=101`) → в `storage/stand/release/`.
+3. Приложение: «Ещё → О приложении → Проверить» (или возврат в приложение) →
+   скачивание → свернуть (`adb shell input keyevent KEYCODE_HOME`) при паузе плеера →
+   установка. `adb shell dumpsys package dev.andrey03410.ougi | grep versionCode`.
+4. Проверь, что вход, скачанное и очередь сохранились.
+
+R8 в release выключен (`enableMinifyInReleaseBuilds: false` в `app.json`): с ним
+WorkManager падал при старте (`WorkDatabase_Impl.<init>`).
 
 ## 5. Управление и снимки
 

@@ -2,7 +2,7 @@
 // the device (multipart, no re-encoding), the same routes as the site's ImportModal.
 import { File, Paths, UploadType } from "expo-file-system";
 import { ApiError, authHeaders } from "@/lib/api";
-import { markExpired } from "@/lib/auth";
+import { refreshTokens } from "@/lib/auth";
 import { absoluteUrl } from "@/lib/config";
 import type { ItemDto, JobDto } from "@/lib/hibiki/contracts";
 
@@ -33,7 +33,8 @@ async function send<T>(path: string, file: PickedFile, field: string, signal: Ab
     // Keep the status-based message below.
   }
   if (result.status < 200 || result.status >= 300) {
-    if (result.status === 401) markExpired();
+    // Renew the token for the next attempt; a refused renewal marks the sign-in itself.
+    if (result.status === 401) void refreshTokens();
     throw new ApiError(data.error?.code ?? "REQUEST_FAILED",
       data.error?.message ?? `Не удалось загрузить файл (${result.status})`, result.status, data.error?.details);
   }

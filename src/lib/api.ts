@@ -1,5 +1,5 @@
 import { absoluteUrl } from "./config";
-import { authToken, markExpired } from "./auth";
+import { authToken, refreshTokens } from "./auth";
 
 export class ApiError extends Error {
   constructor(
@@ -20,7 +20,7 @@ export function authHeaders(extra?: Record<string, string>): Record<string, stri
   return { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...extra };
 }
 
-export async function apiResponse(path: string, options: RequestInit = {}): Promise<Response> {
+export async function apiResponse(path: string, options: RequestInit = {}, retried = false): Promise<Response> {
   const headers = new Headers(options.headers);
   for (const [key, value] of Object.entries(authHeaders())) headers.set(key, value);
   // React Native has no request timeout: a server that accepts and never answers would hang forever.
@@ -39,7 +39,9 @@ export async function apiResponse(path: string, options: RequestInit = {}): Prom
   }
   if (!response.ok) {
     const data = await response.json().catch(() => undefined);
-    if (response.status === 401) markExpired();
+    // The Kaname token ended: renew it once and repeat (a refused renewal marks the sign-in expired).
+    if (response.status === 401 && !retried && !(options.body instanceof FormData) && (await refreshTokens()))
+      return apiResponse(path, options, true);
     throw new ApiError(
       data?.error?.code ?? "REQUEST_FAILED",
       data?.error?.message ?? `Не удалось выполнить запрос (${response.status})`,

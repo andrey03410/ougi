@@ -34,7 +34,7 @@ export function ItemHeader({ item, catalog, tagIds, progress, readOnly, snapshot
     const next = !isFavorite;
     setFavorite(next);
     try {
-      // PATCH /items/:id accepts favorite and works with the device token.
+      // PATCH /items/:id accepts favorite and works with the app token.
       const saved = await api<ItemDto>(`/items/${encodeURIComponent(item.id)}`, "PATCH", { favorite: next });
       if (saved?.id) setItemCache(saved);
       invalidateLibrary();

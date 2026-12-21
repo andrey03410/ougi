@@ -1,5 +1,5 @@
 import { router, Stack } from "expo-router";
-import { Bot, FolderOpen, HardDrive, History, Link2, MonitorPlay, Server, ShieldCheck, Smartphone, UserRound } from "lucide-react-native";
+import { Bot, FolderOpen, HardDrive, History, Link2, MonitorPlay, Server, ShieldCheck, UserRound } from "lucide-react-native";
 import { View } from "react-native";
 import { getServer } from "@/lib/config";
 import { useAuth } from "@/lib/auth";
@@ -23,12 +23,11 @@ export default function SettingsScreen() {
           <NavRow icon={History} title="История" subtitle="Запись истории, журнал, очистка" onPress={() => router.push("/history")} />
           <NavRow icon={Link2} title="Мои ссылки" subtitle="Срок, доступ и отзыв ссылок" onPress={() => router.push("/sharing")} />
           <NavRow icon={Bot} title="ИИ-агент (MCP)" subtitle="Адрес MCP и личные токены" onPress={() => router.push("/settings/agent")} />
-          <NavRow icon={Smartphone} title="Устройства" subtitle="Телефоны с приложением Ougi" onPress={() => router.push("/settings/devices")} />
           <NavRow icon={FolderOpen} title="Перенос" subtitle="Резервные копии, подборки, импорт копии" onPress={() => router.push("/settings/transfer")} />
           <NavRow icon={UserRound} title="Аккаунт" subtitle={login ? `${login} · Kaname и квоты` : "Kaname и квоты"} onPress={() => router.push("/settings/account")} />
           {isAdmin ? <NavRow icon={ShieldCheck} title="Администрирование" onPress={() => router.push("/settings/admin")} /> : null}
         </Group>
-        <Group title="Сервер" footer="Адрес выбирается при входе. Чтобы подключиться к другому серверу, выйдите и войдите заново.">
+        <Group title="Сервер" footer="Адрес Hibiki приходит из Kaname вместе со списком сервисов аккаунта.">
           <View style={[styles.nav, { minHeight: 56 }]}>
             <View style={styles.navIcon}><Server size={19} color={colors.text2} /></View>
             <View style={{ flex: 1, minWidth: 0 }}>

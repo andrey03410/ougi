@@ -154,6 +154,8 @@ export function startPlayer() {
   useOffline.subscribe((state, previous) => {
     if (state.items !== previous.items || state.online !== previous.online) refreshSources();
   });
+  // Media sources capture the header when they are created: renewed tokens go to queued tracks.
+  useAuth.subscribe((state, previous) => { if (state.token && state.token !== previous.token) refreshSources(); });
 }
 
 function applyCurrent(index: number, trigger: "manual" | "advance" | "repeat", lockScreenFresh = false, record = true) {
@@ -435,8 +437,11 @@ export function refreshSources() {
   });
 }
 
+/** Address plus the Authorization header: a renewed Kaname token makes queued network sources stale. */
 function sourceUri(source: AudioSource): string {
-  return typeof source === "object" && source && "uri" in source ? String(source.uri) : String(source);
+  if (typeof source !== "object" || !source || !("uri" in source)) return String(source);
+  const auth = (source.headers as Record<string, string> | undefined)?.Authorization;
+  return auth ? `${String(source.uri)}#${auth.slice(-16)}` : String(source.uri);
 }
 
 // ---------------------------------------------------------------- persistence

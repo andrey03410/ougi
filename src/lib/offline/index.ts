@@ -4,7 +4,7 @@ import { AppState } from "react-native";
 import { create } from "zustand";
 import { api, authHeaders, isNetworkError } from "@/lib/api";
 import { absoluteUrl } from "@/lib/config";
-import { useAuth } from "@/lib/auth";
+import { refreshTokens, useAuth } from "@/lib/auth";
 import { db, getKv, setKv } from "./db";
 import { extension, filesFor, safe, type Wanted } from "./plan";
 import type { FileRow, LocalCopy, OfflineItem, OfflineLibrary, Subscription, SubscriptionKind } from "./types";
@@ -338,6 +338,12 @@ let retryTimer: ReturnType<typeof setTimeout> | undefined;
 /** Transient failures per file in this run of the app; the third one marks the file failed. */
 const transientFailures = new Map<string, number>();
 
+/** Large files (media, app updates) go over Wi‑Fi, or any network when the owner allowed cellular. */
+export function downloadNetworkAllowed(): boolean {
+  const { network, wifi, settings } = useOffline.getState();
+  return network && (wifi || settings.allowCellular);
+}
+
 function networkAllows(): boolean {
   const { online, wifi, settings } = useOffline.getState();
   return online && (wifi || settings.allowCellular);
@@ -462,12 +468,14 @@ async function download(row: FileRow): Promise<Outcome> {
     // A record may simply have no artwork: that is not a failed download.
     const absent = row.role === "artwork" && status === "404";
     const failures = (transientFailures.get(row.key) ?? 0) + 1;
-    const transient = !absent && !message.startsWith("Размер файла") && (!status || /^5/.test(status)) && failures < 3;
+    // 401: the header went stale (queued before a renewal) — renew and try again; a refused renewal marks the sign-in.
+    const stale = status === "401";
+    if (stale) void refreshTokens();
+    const transient = !absent && !message.startsWith("Размер файла") && (!status || stale || /^5/.test(status)) && failures < 3;
     if (transient) transientFailures.set(row.key, failures);
     await database.runAsync("UPDATE files SET state = ?, error = ?, downloaded = 0, updated_at = ? WHERE key = ?",
       transient ? "queued" : absent ? "absent" : "failed",
       absent ? null : status === "404" ? "Файл больше не доступен на сервере" : message, Date.now(), row.key);
-    if (status === "401") useAuth.setState({ expired: true });
     return transient ? "transient" : "failed";
   } finally {
     if (abort === controller) abort = null;

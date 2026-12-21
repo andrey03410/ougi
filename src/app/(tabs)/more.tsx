@@ -1,10 +1,11 @@
 import Constants from "expo-constants";
 import { router } from "expo-router";
-import { Download, History, Link2, LogOut, Settings2, ShieldCheck, Tags, Upload } from "lucide-react-native";
+import { Download, History, Info, LayoutGrid, Link2, LogOut, Settings2, ShieldCheck, Tags, Upload } from "lucide-react-native";
 import { useState } from "react";
 import { ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { signOut, useAuth } from "@/lib/auth";
+import { useAuth } from "@/lib/auth";
+import { signOut } from "@/lib/session";
 import { getServer } from "@/lib/config";
 import { useOnline } from "@/lib/offline";
 import { queryClient } from "@/lib/query";
@@ -27,8 +28,8 @@ export default function MoreScreen() {
   const version = Constants.expoConfig?.version ?? "—";
 
   async function leave() {
-    const ok = await confirm("Выйти из Hibiki?",
-      "Токен этого телефона будет удалён на сервере и здесь. Скачанные записи останутся до явного удаления.", "Выйти");
+    const ok = await confirm("Выйти из Ougi?",
+      "Вход этого телефона в Kaname будет завершён. Скачанные записи останутся до явного удаления.", "Выйти");
     if (!ok) return;
     setLeaving(true);
     try {
@@ -69,7 +70,9 @@ export default function MoreScreen() {
         </Group>
 
         <Group title="Приложение">
-          <NavRow icon={Settings2} title="Настройки" subtitle="Хранилище, устройства, перенос, аккаунт" onPress={() => router.push("/settings")} />
+          <NavRow icon={LayoutGrid} title="Все сервисы" subtitle="Hibiki и другие сервисы Kaname" onPress={() => router.push("/services")} />
+          <NavRow icon={Settings2} title="Настройки" subtitle="Хранилище, агент, перенос, аккаунт" onPress={() => router.push("/settings")} />
+          <NavRow icon={Info} title="О приложении" subtitle="Версия и обновления" onPress={() => router.push("/about")} />
           {isAdmin ? (
             <NavRow icon={ShieldCheck} title="Администрирование" subtitle="Пользователи и задания площадки"
               onPress={() => router.push("/settings/admin")} />
@@ -79,7 +82,7 @@ export default function MoreScreen() {
 
         <View style={{ gap: 4, paddingHorizontal: space.xs }}>
           <Hint>Сервер: {getServer()}</Hint>
-          <Hint>Ougi {version} · Hibiki</Hint>
+          <Hint>Ougi {version} · Hibiki · вход через Kaname</Hint>
         </View>
       </ScrollView>
     </SafeAreaView>

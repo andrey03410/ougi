@@ -53,19 +53,32 @@ npx tsc --noEmit
 
 ## Сервер
 
-Ougi проверяется против стенда Hibiki с отдельной БД, по одному серверу на
-платформу (`PUBLIC_URL` = адрес, видимый устройством): Android — `http://10.0.2.2:8791`,
-iOS — `http://localhost:8792`. Адрес по умолчанию — `EXPO_PUBLIC_HIBIKI_URL`, иначе
-`:8790` хоста; меняется полем на экране входа. Порты и аккаунты сервисов — в их
-`.ai/map/dev-env.md`; перед запуском проверяй занятые порты.
+Сайт Ougi — `server/` (Fastify, Node 22): `cd server && npm ci && npm test && npm run typecheck`,
+запуск — `node --import tsx src/main.ts` с env из `configure-identity.py --ougi` Kaname
+(`KANAME_OIDC_*`, `KANAME_APP_CLIENT_ID`, `KANAME_URL`, `KANAME_SERVICE_TOKEN`,
+`OUGI_PUBLIC_URL`, `OUGI_SESSION_SECRET`), сборка в `OUGI_RELEASE_DIR`
+(по умолчанию `server/release/`). Подробно — [site](site.md).
+
+Живая проверка идёт на стенде Kaname + Keycloak + сайт Ougi + Hibiki (рецепт —
+[mobile-check](../../.claude/skills/mobile-check/SKILL.md), раздел 1). Адрес сайта по
+умолчанию — `EXPO_PUBLIC_OUGI_URL`, иначе прод `https://923573.cloud4box.ru:8448`;
+меняется полем на экране входа. Адрес Hibiki приложение берёт из `/api/me` сайта.
+Порты и аккаунты сервисов — в их `.ai/map/dev-env.md`; перед запуском проверяй
+занятые порты.
+
+Release-APK собирает `scripts/build-release.sh` (ключ — `OUGI_KEYSTORE_*`, локально
+`storage/signing/`). `versionCode` по умолчанию — число коммитов; сборки стенда
+получают явный `OUGI_VERSION_CODE` (100+) и на телефон владельца не ставятся: иначе
+прод-обновления с меньшим кодом не придут.
 
 ## Секреты
 
-Токен устройства — только `expo-secure-store`. Ключи подписи, сертификаты,
+Токены Kaname — только `expo-secure-store`. Ключи подписи, сертификаты,
 профили, `.env`, `storage/` и проверочные данные — вне git. Доказательства
 проверок — `storage/verification/<задача>/`.
 
 ## Выдача на устройства
 
-Пока не выполнялась (задача 01 — без деплоя). Android — APK, iPhone — по решению
-владельца (TestFlight или локальная установка). См. [deploy](../../.claude/skills/deploy/SKILL.md).
+Android — APK со страницы `https://923573.cloud4box.ru:8448/download` (вход Kaname),
+дальше приложение обновляется само. iPhone — по решению владельца (TestFlight или
+локальная установка). См. [deploy](../../.claude/skills/deploy/SKILL.md).

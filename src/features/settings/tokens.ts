@@ -6,7 +6,7 @@ import { queryClient } from "@/lib/query";
 import { toast, toastError } from "@/ui/toast";
 import { keys, type ApiTokenRow } from "./api";
 
-/** Personal tokens of the account: agent tokens (MCP) and device tokens (Ougi), GET /api/tokens. */
+/** Personal agent tokens of the account (MCP), GET /api/tokens. */
 export function useTokens() {
   const online = useOnline();
   const query = useQuery({
@@ -16,7 +16,7 @@ export function useTokens() {
     staleTime: 0,
   });
   const all = query.data ?? [];
-  return { query, agents: all.filter(t => t.kind !== "device"), devices: all.filter(t => t.kind === "device") };
+  return { query, agents: all };
 }
 
 export function useRevokeToken(success: string) {
