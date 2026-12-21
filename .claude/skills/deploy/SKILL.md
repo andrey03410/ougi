@@ -38,6 +38,18 @@ Ougi выдаётся одним образом `ghcr.io/andrey03410/ougi:<sha>`
    или в фоне: скачает по Wi‑Fi и поставит, когда свёрнуто и ничего не играет.
    Зафиксируй SHA, `versionCode` и результат в `verify.md` задачи.
 
+## Первая выкладка на VPS (21.12.2026, уже сделано)
+
+1. Kaname: `configure-identity.py --ougi --ougi-url https://<PUBLIC_HOST>:8448` в
+   `/srv/kaname`, перезапуск Kaname; затем `python3 /srv/kaname/enable-site.py ougi
+   --activate` — создаёт `/srv/friends/env/ougi.env`.
+2. Копии `compose.yaml`, `Caddyfile`, `release.sh`, `authorized_keys` → `*.bak-<дата>`;
+   правки из раздела «Устройство на VPS»; `docker compose config -q` и
+   `caddy validate`; `docker compose up -d --wait caddy` (новый порт публикуется
+   только пересозданием контейнера, сайты прерываются на секунды).
+3. Выкладка Ougi по пункту 3 выше; проверка пункта 4 плюс страница входа Keycloak
+   открывается без `invalid_scope` (клиенту `ougi` нужны scope по умолчанию).
+
 ## Откат
 
 `gh workflow run production.yml --ref <предыдущий sha>` нельзя (deploy проверяет,
