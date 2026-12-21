@@ -81,3 +81,28 @@ APK больше не выкладывается артефактом CI; убр
   [deploy](../../../.claude/skills/deploy/SKILL.md).
 - Украденный телефон сохраняет доступ до 12 ч (срок access-токена), если аккаунт не
   приостановлен в Kaname; приостановка действует в течение минуты.
+
+## Выкладка 21.12.2026
+
+Порядок: Kaname → Hibiki → правки VPS → Ougi.
+
+- **Kaname** `822cdb3` (PR №10): `configure-identity.py --ougi` на VPS (клиенты `ougi`
+  и `ougi-app`, роль `offline_access` у участников, `env/ougi.env`), выкладка образа.
+  Внутренний маршрут на проде: 200 с площадками владельца, чужой ключ → 401.
+- **Hibiki** `f291cf3` (PR №55): контейнеры `healthy`; JWT с плохой подписью → 401.
+- **VPS** (копии `*.bak-20261221`): compose — порт 8448 и сервис `ougi`; Caddy — блок
+  `:8448` и `@appToken` в блоке Hibiki; `release.sh` знает `ougi`; ключ
+  `github-production-ougi` в `authorized_keys`; `enable-site.py ougi --activate`
+  создал `/srv/friends/env/ougi.env`; Caddy пересоздан, чтобы опубликовать 8448.
+- **Ougi** `a8a6cf5` (PR №2), `OUGI_TAG` записан, контейнер `healthy`, выпуск
+  `0.2.0 (28)`, 49 466 463 байт. Проверки: `/healthz` → `release:true`;
+  `/api/config` → issuer Kaname и `ougi-app`; `/download` и `/download/ougi.apk` без
+  входа → вход Kaname; `/api/releases/latest[/apk]` без токена → 401; страницы входа
+  Keycloak для `ougi` и `ougi-app` открываются.
+- **Найдено при выкладке:** Keycloak создал клиент `ougi` без scope по умолчанию
+  (`optionalClientScopes=[]` отключает scope realm) → `invalid_scope`. Исправлено в
+  Kaname PR №11, скрипт перезапущен на VPS, env не изменился.
+- Старые образы Kaname и Hibiki удалены, оставлены работающий и предыдущий.
+- **Открыто:** пакет `ghcr.io/andrey03410/ougi` отдаётся анонимно (проверено запросом
+  манифеста) — владелец делает его приватным в настройках GitHub. Вход владельца на
+  странице и установку на телефон проверяет владелец (пароль владельца не вводится).
