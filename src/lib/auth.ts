@@ -12,6 +12,8 @@ const USER_KEY = "ougi.user";
 export const AUTH_REDIRECT = "ougi://auth";
 /** Refresh this long before the access token ends: queued media keep a valid header (T01: 12 h tokens). */
 const REFRESH_AHEAD_MS = 2 * 60 * 60 * 1000;
+/** Renewal margin: 2 h, but at most half of the token's life, so short tokens do not renew in a loop. */
+const refreshAhead = () => Math.min(REFRESH_AHEAD_MS, lifetimeMs / 2);
 
 /** `ougi://auth?…`; Android Custom Tabs deliver it as `ougi:///auth?…`. */
 export function isAuthRedirect(url: string): boolean {
@@ -44,6 +46,7 @@ type AuthState = {
 export const useAuth = create<AuthState>(() => ({ ready: false, token: null, user: null, expired: false }));
 
 let expiresAt = 0;
+let lifetimeMs = REFRESH_AHEAD_MS * 6;
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 
 export function authToken(): string | null {
@@ -56,7 +59,9 @@ export async function restoreSession() {
     SecureStore.getItemAsync(EXPIRES_KEY), SecureStore.getItemAsync(USER_KEY),
   ]);
   const signedIn = Boolean(token && refresh);
-  expiresAt = Number(expires) || 0;
+  const saved = (expires ?? "").split(":");
+  expiresAt = Number(saved[0]) || 0;
+  lifetimeMs = Number(saved[1]) || lifetimeMs;
   useAuth.setState({ ready: true, token: signedIn ? token : null, user: signedIn && user ? (JSON.parse(user) as SessionUser) : null, expired: false });
   if (signedIn) scheduleRefresh();
 }
@@ -94,11 +99,12 @@ let clientId = "ougi-app";
 type TokenResponse = { access_token: string; refresh_token?: string; expires_in?: number };
 
 async function storeTokens(tokens: TokenResponse) {
-  expiresAt = Date.now() + (tokens.expires_in ?? 300) * 1000;
+  lifetimeMs = (tokens.expires_in ?? 300) * 1000;
+  expiresAt = Date.now() + lifetimeMs;
   await Promise.all([
     SecureStore.setItemAsync(ACCESS_KEY, tokens.access_token),
     tokens.refresh_token ? SecureStore.setItemAsync(REFRESH_KEY, tokens.refresh_token) : Promise.resolve(),
-    SecureStore.setItemAsync(EXPIRES_KEY, String(expiresAt)),
+    SecureStore.setItemAsync(EXPIRES_KEY, `${expiresAt}:${lifetimeMs}`),
   ]);
   useAuth.setState({ token: tokens.access_token, expired: false });
   scheduleRefresh();
@@ -199,11 +205,11 @@ export function refreshTokens(): Promise<boolean> {
 
 function scheduleRefresh() {
   clearTimeout(refreshTimer);
-  const wait = Math.max(0, expiresAt - REFRESH_AHEAD_MS - Date.now());
+  const wait = Math.max(0, expiresAt - refreshAhead() - Date.now());
   // Long timers are unreliable in the background: wake at least every 30 minutes, renew only when due.
   // The app also checks on resume (ensureFreshToken).
   refreshTimer = setTimeout(() => {
-    if (Date.now() > expiresAt - REFRESH_AHEAD_MS) void refreshTokens();
+    if (Date.now() > expiresAt - refreshAhead()) void refreshTokens();
     else scheduleRefresh();
   }, Math.min(wait, 30 * 60 * 1000));
 }
@@ -211,7 +217,7 @@ function scheduleRefresh() {
 /** Renews a token that is close to its end, e.g. on resume or before building a play queue. */
 export async function ensureFreshToken(): Promise<void> {
   if (!useAuth.getState().token || useAuth.getState().expired) return;
-  if (Date.now() > expiresAt - REFRESH_AHEAD_MS) await refreshTokens();
+  if (Date.now() > expiresAt - refreshAhead()) await refreshTokens();
 }
 
 AppState.addEventListener("change", state => { if (state === "active") void ensureFreshToken(); });
