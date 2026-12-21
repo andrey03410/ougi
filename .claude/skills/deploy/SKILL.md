@@ -68,10 +68,12 @@ sha>` (образ ещё лежит, пункт 5). Телефоны не отк
 - `env/ougi.env` — из `/srv/kaname/env/ougi.env` (`configure-identity.py --ougi
   --ougi-url https://<PUBLIC_HOST>:8448`, там же `OUGI_SESSION_SECRET`), переносится
   `python3 /srv/kaname/enable-site.py ougi --activate`; права 600.
-- Видимость пакета `ghcr.io/andrey03410/ougi`: в образе лежит APK, поэтому пакет
-  должен быть приватным (GitHub → Packages → ougi → Package settings → Change
-  visibility). Меняет только владелец: у `gh` нет прав на пакеты. Сервер тянет образ
-  токеном выкладки, приватность ему не мешает.
+- Пакет `ghcr.io/andrey03410/ougi` публичный (решение владельца 21.12.2026), как у
+  Hibiki и Kaname. APK из образа без входа даёт только установку: приложение и сервисы без входа Kaname
+  не работают, подпись ключом Ougi не даёт подменить обновление, код и так открыт. Секретов
+  в образе нет — они приходят из `env/ougi.env` при запуске, ключ подписи удаляется в CI.
+  Поэтому в образ нельзя класть секреты: перед выкладкой новых файлов в `server/`
+  проверь, что `.dockerignore` и `Dockerfile` их не тянут.
 - `authorized_keys`: `restrict,command="/srv/friends/receive.sh ougi"` — ключ
   `github-production-ougi`; секреты репозитория `DEPLOY_SSH_KEY`,
   `DEPLOY_SSH_KNOWN_HOSTS`, переменная `DEPLOY_HOST`.

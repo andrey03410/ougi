@@ -8,10 +8,16 @@ Ougi — сам веер, сервисы — его пластины. Виден
 ## Текущее состояние
 
 [01. Мобильный клиент Hibiki с офлайн-медиатекой](.ai/features/01-hibiki-client/README.md):
-полный нативный порт сайта Hibiki, вход устройства, скачивание медиатеки, плейлистов
-и записей (с видео или без) с автообновлением, офлайн-режим. Проверено вживую на
-Android-эмуляторе и iOS-симуляторе ([verify](.ai/features/01-hibiki-client/verify.md)).
-Парная задача — Hibiki 34. Влито 18.12.2026; на телефоны ещё не выдавалось.
+полный нативный порт сайта Hibiki, скачивание медиатеки, плейлистов и записей с
+автообновлением, офлайн-режим. Влито 18.12.2026.
+
+[02. Вход через Kaname, сайт Ougi и автообновление](.ai/features/02-kaname-updates/README.md):
+приложение входит через Kaname (offline-сессия без срока) и открывает сервисы аккаунта —
+сейчас Hibiki, остальные «Появится позже». Сайт Ougi (`server/`, свой образ, порт 8448)
+выдаёт APK любому участнику Kaname; Android-приложение само скачивает и ставит
+обновления. Парные — Kaname 07, Hibiki 35. Влито и выложено 21.12.2026: страница
+скачивания — `https://923573.cloud4box.ru:8448/download`
+([verify](.ai/features/02-kaname-updates/verify.md)).
 
 ## Стек и проверки
 
@@ -20,7 +26,8 @@ TanStack Query · Zustand · expo-audio / expo-video / expo-file-system / expo-s
 Development build, не Expo Go; `/android` и `/ios` генерируются `expo prebuild`.
 
 Обязательная тройка после последних правок, по порядку: `npm test` →
-`npx expo export --platform android --platform ios` → `npx tsc --noEmit`.
+`npx expo export --platform android --platform ios` → `npx tsc --noEmit`;
+для сайта — `cd server && npm test && npm run typecheck`.
 Затем живая проверка на обеих платформах — [verify](.claude/skills/verify/SKILL.md),
 рецепты — [mobile-check](.claude/skills/mobile-check/SKILL.md), подробности —
 [dev-env](.ai/map/dev-env.md).
@@ -36,6 +43,8 @@ Development build, не Expo Go; `/android` и `/ios` генерируются `
 | Архитектура, связь с сервисами, вход | [architecture](.ai/map/architecture.md) |
 | Модуль Hibiki: экраны и плеер | [hibiki-module](.ai/map/hibiki-module.md) |
 | Офлайн: скачивание и синхронизация | [offline](.ai/map/offline.md) |
+| Сайт Ougi: вход, скачивание APK, API приложения | [site](.ai/map/site.md) |
+| Самообновление Android | [updates](.ai/map/updates.md) |
 
 Остальное: [`.ai/README.md`](.ai/README.md), [история](.ai/history.md).
 
