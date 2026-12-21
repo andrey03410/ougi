@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 import { KeyRound, WifiOff } from "lucide-react-native";
-import { signIn, useAuth } from "@/lib/auth";
+import { useAuth } from "@/lib/auth";
+import { signIn } from "@/lib/session";
 import { useOffline } from "@/lib/offline";
 import { Text } from "@/ui/primitives";
 import { toast } from "@/ui/toast";

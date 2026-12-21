@@ -338,6 +338,12 @@ let retryTimer: ReturnType<typeof setTimeout> | undefined;
 /** Transient failures per file in this run of the app; the third one marks the file failed. */
 const transientFailures = new Map<string, number>();
 
+/** Large files (media, app updates) go over Wi‑Fi, or any network when the owner allowed cellular. */
+export function downloadNetworkAllowed(): boolean {
+  const { network, wifi, settings } = useOffline.getState();
+  return network && (wifi || settings.allowCellular);
+}
+
 function networkAllows(): boolean {
   const { online, wifi, settings } = useOffline.getState();
   return online && (wifi || settings.allowCellular);

@@ -1,6 +1,7 @@
 import * as BackgroundTask from "expo-background-task";
 import * as TaskManager from "expo-task-manager";
 import { restoreSession, useAuth } from "@/lib/auth";
+import { backgroundUpdate } from "@/lib/updates";
 import { backgroundSync } from "./index";
 
 export const SYNC_TASK = "ougi-offline-sync";
@@ -11,6 +12,7 @@ TaskManager.defineTask(SYNC_TASK, async () => {
     if (!useAuth.getState().ready) await restoreSession();
     if (!useAuth.getState().token) return BackgroundTask.BackgroundTaskResult.Success;
     await backgroundSync(25_000);
+    await backgroundUpdate().catch(() => undefined);
     return BackgroundTask.BackgroundTaskResult.Success;
   } catch {
     return BackgroundTask.BackgroundTaskResult.Failed;
