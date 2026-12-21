@@ -200,8 +200,12 @@ export function refreshTokens(): Promise<boolean> {
 function scheduleRefresh() {
   clearTimeout(refreshTimer);
   const wait = Math.max(0, expiresAt - REFRESH_AHEAD_MS - Date.now());
-  // Timers longer than a few minutes are unreliable in the background; the app also checks on resume.
-  refreshTimer = setTimeout(() => void refreshTokens(), Math.min(wait, 30 * 60 * 1000));
+  // Long timers are unreliable in the background: wake at least every 30 minutes, renew only when due.
+  // The app also checks on resume (ensureFreshToken).
+  refreshTimer = setTimeout(() => {
+    if (Date.now() > expiresAt - REFRESH_AHEAD_MS) void refreshTokens();
+    else scheduleRefresh();
+  }, Math.min(wait, 30 * 60 * 1000));
 }
 
 /** Renews a token that is close to its end, e.g. on resume or before building a play queue. */

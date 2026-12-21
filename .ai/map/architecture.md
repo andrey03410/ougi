@@ -1,61 +1,80 @@
 # Архитектура
 
-По коду задачи 01. Решено владельцем: Expo (React Native) + TypeScript, Android
+По коду задач 01 и 02. Решено владельцем: Expo (React Native) + TypeScript, Android
 и iPhone, единственный пользователь, без версионирования API под старые сборки.
+
+## Роли (решение владельца 21.12.2026)
+
+- **Kaname** — админка: аккаунты, вход (Keycloak), доступы к сервисам, приостановка.
+- **Сервисы** (Hibiki, позже Tsudoi, Asobiba, Douga) владеют своими данными,
+  правилами, API и MCP. Ougi их не дублирует.
+- **Ougi** — агрегатор: мобильное приложение и свой сайт `server/` (вход Kaname,
+  страница скачивания APK, выпуски, список сервисов аккаунта). Данных и логики
+  сервисов на сайте нет; веб-агрегатора нет и не планируется.
 
 ## Устройство приложения
 
 ```
-src/app/            маршруты Expo Router: (tabs) — Медиатека · Плейлисты · Скачанное · Ещё;
-                    стек — player, item/[id], playlist/*, tags/*, import, jobs, history,
-                    sharing, share/[token], shared-playlists/[id], settings/*, login
+src/app/            маршруты Expo Router: (tabs) — Медиатека · Плейлисты · Скачанное · Ещё (Hibiki);
+                    стек — services (все сервисы), about (версия и обновления), player,
+                    item/[id], playlist/*, tags/*, import, jobs, history, sharing,
+                    share/[token], shared-playlists/[id], settings/*, login
 src/features/<зона> экраны и логика: library, playlists, item, player, downloads, tags,
-                    import, jobs, history, sharing, settings, common
-src/lib/            api.ts (fetch + Bearer), auth.ts (вход устройства, токен в SecureStore),
-                    config.ts (адрес сервера), query.ts (TanStack Query),
-                    hibiki/contracts.ts (копия схем Hibiki), offline/ (скачивание),
-                    player/ (очередь, движок, история)
+                    import, jobs, history, sharing, settings, updates, common
+src/lib/            auth.ts (вход Kaname, токены), session.ts (вход/выход целиком),
+                    services.ts (сервисы аккаунта с сайта Ougi), updates.ts (самообновление),
+                    api.ts (fetch + Bearer, повтор после обновления токена),
+                    config.ts (адреса сайта Ougi, Hibiki и issuer), query.ts,
+                    hibiki/contracts.ts, offline/, player/
+modules/ougi-updater/ локальный нативный модуль Android: установка APK через PackageInstaller
+plugins/            with-release-signing: подпись release ключом Ougi из переменных окружения
+server/             сайт Ougi (Fastify) — карточка [site](site.md)
 src/ui/             токены «Тихий звук», примитивы, лист, тосты, подтверждения
 patches/            patch-package: expo-audio (заголовки треков на Android)
 ```
 
-Сейчас в приложении один сервис — Hibiki; второй (Tsudoi, Asobiba) добавит свою
-зону в `features/` и `lib/<сервис>/`, а оболочка (вкладки «Ещё», вход) станет
-переключателем сервисов. Подробности зон — [hibiki-module](hibiki-module.md),
-[offline](offline.md).
+Приложение — агрегатор с разделением по сервисам: экран «Сервисы» («Ещё → Все
+сервисы») показывает сервисы аккаунта из `GET <Ougi>/api/me`. Сейчас открывается
+только Hibiki; Tsudoi, Asobiba и Douga — заглушки «Появится позже», сервис без
+доступа — «Нет доступа». Запуск открывает последний сервис (пока всегда Hibiki,
+его вкладки — корень). Новый сервис добавит свою зону в `features/` и
+`lib/<сервис>/` и свою группу маршрутов; Hibiki остаётся в корне.
 
 ## Связь с сервисами
 
 ```
- Ougi ── HTTP JSON /api/*, Authorization: Bearer <токен устройства> ──► Hibiki
-      ── /files/:id, /files/:id/audio, /api/items/:id/artwork (Range) ──►
+ Ougi ── OIDC PKCE (ougi-app, offline_access) ─────────────────────────► Keycloak Kaname
+      ── Bearer <JWT> /api/config, /api/me, /api/releases/latest[/apk] ─► сайт Ougi ──► Kaname /internal/v1/ougi/:subject
+      ── Bearer <JWT> /api/*, /files/*, /api/items/:id/artwork ───────► Hibiki (адрес — из /api/me)
 ```
 
-- Тот же JSON API, что у сайта. Логика (права, плейлисты, теги) — на сервере;
-  приложение её не дублирует.
-- Только для приложения: `/api/auth/device*` (вход) и `/api/offline/library`
-  (снимок медиатеки) — парная задача Hibiki 34; исключение из паритета MCP (В12).
-- Типы — копия нужных схем в `src/lib/hibiki/contracts.ts`; меняются вместе с
-  сервером в парной задаче, без версий.
-- Недоступный сервер при живой сети = режим «только прослушивание», как без сети
+- Один токен доступа Kaname (`aud` = `ougi`, `hibiki`; `azp` = `ougi-app`) ходит
+  во все сервисы; каждый сервис сам проверяет подпись по JWKS issuer и спрашивает
+  у Kaname, активен ли аккаунт (Hibiki 35, Kaname 07).
+- К Hibiki — тот же JSON API, что у сайта; логика на сервере. Только для
+  приложения — `/api/offline/library` (исключение из паритета MCP).
+- Типы Hibiki — копия схем в `src/lib/hibiki/contracts.ts`; меняются в парной
+  задаче, без версий.
+- Недоступный сервер при живой сети = режим «только прослушивание»
   ([offline](offline.md#сеть-и-сервер)).
 
-## Вход и токены
+## Вход и токены (задача 02)
 
-1. Приложение создаёт PKCE `verifier/challenge` и `state`, открывает
-   `GET /api/auth/device?challenge&state&name` в системном браузере
-   (`WebBrowser.openAuthSessionAsync`: iOS — ASWebAuthenticationSession,
-   Android — Custom Tab).
-2. Нет сессии сайта → обычный вход Hibiki (Kaname или пароль) → страница
-   «Войти в Ougi?» → «Разрешить» → `ougi://auth?code&state`.
-3. `POST /api/auth/device/token {code, verifier}` → `{ token, user }`; токен —
-   `ApiToken.kind = "device"`, хранится в `expo-secure-store`.
-4. Один долгий токен без refresh: пользователь один, токен проверяется на каждом
-   запросе и отзывается на сайте («Устройства»); приостановка в Kaname закрывает
-   и приложение. Список устройств — только на сайте (сервер не отдаёт его токену
-   устройства).
-5. Выход удаляет токен на сервере и в SecureStore; скачанное остаётся до явного
-   удаления и играет без токена.
+1. `GET <Ougi>/api/config` → `{issuer, clientId: "ougi-app"}`; issuer запоминается.
+2. PKCE S256 + `state`, системный браузер (`WebBrowser.openAuthSessionAsync`)
+   открывает `<issuer>/protocol/openid-connect/auth`, scope `openid offline_access`,
+   возврат `ougi://auth?code&state` (Android присылает `ougi:///auth`).
+3. Обмен кода на `/token` без секрета → access (12 ч) + offline refresh без срока
+   (О4: «без предела offline-входа»). Всё в `expo-secure-store`.
+4. Обновление: за 2 ч до конца, при возврате в приложение и после 401 — один
+   запрос на всех (`refreshTokens`). Новый токен пересобирает источники очереди
+   плеера: expo-audio запоминает заголовок при создании источника.
+5. Отказ Kaname (`invalid_grant`: отозван вход, приостановлен аккаунт) → `expired`:
+   скачанное играет, синхронизация ждёт нового входа. Нет сети или Kaname
+   недоступен — токен остаётся, повтор позже.
+6. Отзыв входа телефона — в профиле аккаунта Keycloak (сессии/приложения). Выход
+   в приложении закрывает offline-сессию (`/logout` с refresh) и стирает токены и
+   список сервисов; скачанное остаётся до явного удаления.
 
 ## Интерфейс
 

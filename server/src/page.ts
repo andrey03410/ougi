@@ -48,7 +48,7 @@ export function downloadPage(login: string, release: Release | null) {
     <li>Если Android спросит, разрешите браузеру установку приложений.</li>
     <li>Откройте Ougi и войдите через Kaname — тем же аккаунтом, что здесь.</li>
   </ol>
-  <p class="note">Дальше приложение обновляется само: скачивает новую версию и ставит её, когда свёрнуто.</p>
+  <p class="note">Дальше приложение обновляется само: скачивает новую версию и ставит её, когда свёрнуто. Перед первым обновлением Ougi попросит один раз разрешить ему установку приложений.</p>
 </section>
 <footer><span>Вы вошли как ${escape(login)}</span>
 <form method="post" action="/api/auth/logout"><button class="link" type="submit">Выйти</button></form></footer>`);

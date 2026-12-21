@@ -13,7 +13,7 @@ const PHASE: Record<string, string> = {
   checking: "Проверяем…",
   current: "Установлена последняя версия",
   downloading: "Скачиваем обновление",
-  ready: "Обновление скачано — установится, когда приложение свернуто и ничего не играет",
+  ready: "Обновление скачано — установится, когда приложение свёрнуто и ничего не играет",
   installing: "Устанавливаем…",
   confirm: "Android просит подтвердить установку",
   "waiting-network": "Ждём Wi‑Fi для скачивания обновления",
@@ -50,8 +50,11 @@ export default function AboutScreen() {
             ) : (
               <Button kind="subtle" icon={RefreshCw} label="Проверить" busy={busy} disabled={busy} onPress={() => void checkForUpdates(true)} />
             )}
-            {state.message === "Разрешите Ougi устанавливать приложения" ? (
-              <Button kind="ghost" label="Открыть разрешение" onPress={openInstallSettings} />
+            {state.needsPermission ? (
+              <>
+                <Hint tone="warn">Один раз разрешите Ougi устанавливать обновления: «Разрешить из этого источника».</Hint>
+                <Button kind="ghost" label="Открыть разрешение" onPress={openInstallSettings} />
+              </>
             ) : null}
           </View>
         </Group>

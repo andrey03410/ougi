@@ -26,6 +26,8 @@ type UpdateState = {
   progress: number;
   message: string | null;
   checkedAt: number | null;
+  /** Android has not yet allowed Ougi to install apps («Установка из этого источника»): asked once. */
+  needsPermission: boolean;
 };
 
 export const useUpdates = create<UpdateState>(() => ({
@@ -36,6 +38,7 @@ export const useUpdates = create<UpdateState>(() => ({
   progress: 0,
   message: null,
   checkedAt: null,
+  needsPermission: false,
 }));
 
 const CHECK_EVERY_MS = 60 * 60 * 1000;
@@ -123,11 +126,11 @@ export async function installUpdate(byOwner = false): Promise<void> {
   const file = apkFile(latest);
   if (!file.exists) return void checkForUpdates(true);
   if (!canRequestInstalls()) {
-    useUpdates.setState({ phase: "ready", message: "Разрешите Ougi устанавливать приложения" });
+    useUpdates.setState({ phase: "ready", needsPermission: true });
     if (byOwner) openInstallSettings();
     return;
   }
-  useUpdates.setState({ phase: "installing", message: null });
+  useUpdates.setState({ phase: "installing", message: null, needsPermission: false });
   const result = await installApk(file.uri, latest.sha256);
   if (result === "confirm") useUpdates.setState({ phase: "confirm" });
   else if (result.startsWith("failed:")) {
@@ -156,7 +159,10 @@ export function startUpdates() {
   });
   void checkForUpdates();
   AppState.addEventListener("change", state => {
-    if (state === "active") void checkForUpdates();
+    if (state === "active") {
+      if (useUpdates.getState().needsPermission && canRequestInstalls()) useUpdates.setState({ needsPermission: false });
+      void checkForUpdates();
+    }
     else if (state === "background" && useUpdates.getState().phase === "ready") void installUpdate();
   });
 }
