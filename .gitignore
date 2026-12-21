@@ -48,3 +48,7 @@ Thumbs.db
 .vscode/
 *.swp
 *.swo
+
+# Release baked into the Ougi site image (task 02): built by CI or the local stand
+/server/release/*
+!/server/release/README.md

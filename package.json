@@ -1,6 +1,6 @@
 {
   "name": "ougi",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "main": "expo-router/entry",
   "dependencies": {
     "@expo-google-fonts/manrope": "^0.4.3",
@@ -53,6 +53,7 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
+    "@types/node": "^22.20.8",
     "@types/react": "~19.3.0",
     "patch-package": "^8.0.1",
     "typescript": "~6.0.3"
@@ -73,7 +74,8 @@
     "testPathIgnorePatterns": [
       "/node_modules/",
       "/android/",
-      "/ios/"
+      "/ios/",
+      "/server/"
     ]
   },
   "expo": {
@@ -82,7 +84,8 @@
         "buildFromSource": [
           "expo-audio"
         ]
-      }
+      },
+      "nativeModulesDir": "./modules"
     }
   }
 }
