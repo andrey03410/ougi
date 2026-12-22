@@ -83,3 +83,49 @@ index 929df65..4d1bf4e 100644
  
    fun requestPlay() = onPlayRequest?.invoke() ?: player.play()
  
+diff --git a/node_modules/expo-audio/ios/AudioPlaylist.swift b/node_modules/expo-audio/ios/AudioPlaylist.swift
+index 38e158f..a93dc98 100644
+--- a/node_modules/expo-audio/ios/AudioPlaylist.swift
++++ b/node_modules/expo-audio/ios/AudioPlaylist.swift
+@@ -179,6 +179,25 @@ public class AudioPlaylist: SharedRef<AVQueuePlayer>, Playable, LockScreenPlayab
+       return
+     }
+ 
++    // Ougi patch: a change next to the current track must not recreate the queue, it would restart that track.
++    if ref.currentItem != nil {
++      let current = currentTrackIndex
++      if index <= current {
++        sources.insert(source, at: index)
++        playerItems.insert(nil, at: index)
++        previousTrackIndex = current + 1
++        updateStatus(with: ["trackCount": trackCount])
++        return
++      }
++      if index <= playerItems.count, let previous = playerItems[index - 1], let item = AudioUtils.createAVPlayerItem(from: source) {
++        sources.insert(source, at: index)
++        ref.insert(item, after: previous)
++        playerItems.insert(item, at: index)
++        updateStatus(with: ["trackCount": trackCount])
++        return
++      }
++    }
++
+     let wasPlaying = isPlaying
+     let resumeIndex: Int
+     if ref.currentItem != nil {
+@@ -213,12 +232,9 @@ public class AudioPlaylist: SharedRef<AVQueuePlayer>, Playable, LockScreenPlayab
+         play(at: currentRate)
+       }
+     } else if index < current {
+-      let resumeIndex = current - 1
+-      previousTrackIndex = resumeIndex
+-      rebuildPlaylist(startingAt: resumeIndex)
+-      if wasPlaying {
+-        play(at: currentRate)
+-      }
++      // Ougi patch: the current track goes on, only its index changes.
++      playerItems.remove(at: index)
++      previousTrackIndex = current - 1
+     } else if index < playerItems.count {
+       if let item = playerItems[index] {
+         ref.remove(item)

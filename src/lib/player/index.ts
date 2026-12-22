@@ -98,6 +98,8 @@ let engineUris: string[] = [];
 let started = false;
 /** Playback was asked for, though the engine may not have reported it yet: such a queue must not be rebuilt paused. */
 let playIntent = false;
+/** The set of playable tracks changed while one was playing: the queue is rebuilt when it stops. */
+let rebuildPending = false;
 
 function play() {
   playIntent = true;
@@ -136,7 +138,7 @@ export function startPlayer() {
     const state = usePlayer.getState();
     if (state.youtube) return;
     if (status.playing) playIntent = true;
-    else if (state.playing && !status.isBuffering) playIntent = false;
+    else if ((state.playing && !status.isBuffering) || "error" in status) playIntent = false;
     usePlayer.setState({
       playing: status.playing, buffering: status.isBuffering,
       position: status.currentTime, duration: status.duration || state.entries[state.index]?.duration || 0,
@@ -146,12 +148,16 @@ export function startPlayer() {
       recordListening.end("ended");
       usePlayer.setState({ playing: false });
     }
+    if (rebuildPending && !status.playing && !playIntent) refreshSources();
   });
   engine.addListener("trackChanged", ({ previousIndex, currentIndex }) => {
     const queueIndex = engineMap[currentIndex];
-    if (queueIndex === undefined) return;
+    // A rebuilt queue reports its way to the current track step by step: only the final place counts.
+    if (queueIndex === undefined || currentIndex !== engine!.currentIndex) return;
+    const { entries, index: shown } = usePlayer.getState();
+    // Our own jump: the state is already there, nothing advanced by itself.
+    if (queueIndex === shown) { refreshNearby(); return; }
     const previous = engineMap[previousIndex];
-    const { entries } = usePlayer.getState();
     if (previous !== undefined && entries[previous]) void cacheAfterPlay(entries[previous]!.id);
     // In the foreground a YouTube record between two own files is played instead of being skipped.
     const skipped = previous !== undefined && queueIndex > previous + 1 ? entries.slice(previous + 1, queueIndex).findIndex(e => !e.audioUrl && e.youtubeId) : -1;
@@ -203,6 +209,9 @@ function rebuildEngine(startIndex: number, autoplay: boolean, record = true) {
   if (!engine) startPlayer();
   const { entries } = usePlayer.getState();
   stopEngine();
+  // Its own stop is not a pause by the owner: a late status must not clear the intent below.
+  if (!usePlayer.getState().youtube) usePlayer.setState({ playing: false });
+  rebuildPending = false;
   engine!.clear();
   engineMap = [];
   engineUris = [];
@@ -288,10 +297,17 @@ export function selectIndex(index: number, trigger: "manual" | "advance" = "manu
   const { entries, index: previousIndex } = usePlayer.getState();
   if (!entries[index]) return;
   recordListening.end(trigger === "manual" ? "manual" : "ended");
+  if (trigger === "manual" && previousIndex !== index && entries[previousIndex]) void cacheAfterPlay(entries[previousIndex]!.id);
   const target = engineMap.indexOf(index);
+  if (target < 0 && engine && sourceOf(entries[index]!)) {
+    // It became playable after the queue was loaded: the network is back or the file has arrived.
+    usePlayer.setState({ youtube: false });
+    rebuildEngine(index, true);
+    return;
+  }
   if (target >= 0 && engine) {
     usePlayer.setState({ youtube: false });
-    if (target !== engineMap.indexOf(previousIndex)) refreshAt(target);
+    refreshAt(target);
     engine.skipTo(target);
     play();
     applyCurrent(index, trigger);
@@ -432,15 +448,19 @@ export function clearQueue() {
  * Switches the whole queue to the sources that suit now: local copies, the network, a renewed token.
  * A playing track keeps going, then only the tracks around it change.
  */
-export function refreshSources() {
+export function refreshSources(): void {
   const { index, entries, playing, position } = usePlayer.getState();
   if (index < 0 || !entries.length || !engine) return;
-  if (playing || playIntent) return refreshNearby();
+  if (playing) {
+    rebuildPending = true;
+    return refreshNearby();
+  }
+  rebuildPending = false;
   const resolved = entries.map(entry => sourceOf(entry));
   const playable = resolved.flatMap((r, i) => (r ? [i] : []));
   const sameTracks = playable.length === engineMap.length && playable.every((i, k) => engineMap[k] === i);
   if (sameTracks && playable.every((i, k) => sourceUri(resolved[i]!.source) === engineUris[k])) return;
-  rebuildEngine(index, false, false);
+  rebuildEngine(index, playIntent, false);
   if (position > 1) void engine.seekTo(position);
 }
 
@@ -452,31 +472,32 @@ const NEARBY = 5;
  * The rest of the queue follows as playback reaches it. Runs for every finished file, so it must not
  * depend on the length of the queue: rebuilding a queue of 3000 tracks blocks the main thread.
  */
-function refreshNearby() {
-  const { index, playing, position } = usePlayer.getState();
+function refreshNearby(): void {
+  const { index, playing, youtube } = usePlayer.getState();
   const currentAt = engineMap.indexOf(index), length = engineMap.length;
   if (!engine || currentAt < 0) return;
-  if (!playing && !playIntent && staleAt(currentAt)) {
-    // The paused track itself: its file has arrived or was removed.
-    rebuildEngine(index, false, false);
-    if (position > 1) void engine.seekTo(position);
-    return;
-  }
+  // The paused track itself: its file has arrived or was removed.
+  if (!playing && !youtube && (staleAt(currentAt) || !sourceAt(currentAt))) return refreshSources();
   for (let step = -1; step <= NEARBY; step++) {
     const k = (currentAt + step + length) % length;
     if (k !== currentAt) refreshAt(k);
   }
 }
 
+function sourceAt(k: number): AudioSource | undefined {
+  return sourceOf(usePlayer.getState().entries[engineMap[k]!]!)?.source;
+}
+
 /** The source the track at this engine position should have now, if it is not the loaded one. */
 function staleAt(k: number): AudioSource | null {
-  const source = sourceOf(usePlayer.getState().entries[engineMap[k]!]!)?.source;
+  const source = sourceAt(k);
   return source && sourceUri(source) !== engineUris[k] ? source : null;
 }
 
 function refreshAt(k: number) {
   const source = staleAt(k);
-  if (!source) return;
+  // The engine may already be there while its event is on the way.
+  if (!source || k === engine!.currentIndex) return;
   engine!.remove(k);
   engine!.insert(source, k);
   engineUris[k] = sourceUri(source);
