@@ -37,17 +37,19 @@ function Status() {
   const phase = useOffline(s => s.phase);
   const message = useOffline(s => s.message);
   const totals = useOffline(s => s.totals);
-  const current = useOffline(s => s.current);
+  const active = useOffline(s => s.active);
   const lastSync = useOffline(s => s.lastSync);
   const online = useOffline(s => s.online);
   const text =
     phase === "library" || phase === "playlists" ? "Обновляем список медиатеки…" :
-    phase === "files" && current ? `Скачиваем «${current.title}»` :
+    phase === "files" && active[0] ? `Скачиваем «${active[0].title}»${active.length > 1 ? ` и ещё ${active.length - 1}` : ""}` :
     phase === "waiting-wifi" ? `Ждём Wi‑Fi: ${totals.queued} ${plural(totals.queued, "файл", "файла", "файлов")} в очереди` :
     phase === "offline" || !online ? "Нет сети — играет только скачанное" :
     phase === "error" ? message ?? "Синхронизация не удалась" :
     totals.queued ? `В очереди ${totals.queued} ${plural(totals.queued, "файл", "файла", "файлов")}` : "Всё скачано";
-  const progress = current && current.total ? current.written / current.total : null;
+  // The whole queue, not one file: several are downloaded at once.
+  const all = totals.bytes + totals.queuedBytes;
+  const progress = phase === "files" && all ? totals.bytes / all : null;
   const tone = phase === "error" ? colors.danger : phase === "waiting-wifi" || !online ? colors.warn : colors.text2;
   return (
     <Card style={{ gap: space.sm }}>
@@ -73,7 +75,7 @@ function Records() {
   const snapshot = useOffline(s => s.snapshot);
   const order = useOffline(s => s.snapshotOrder);
   const [refreshing, setRefreshing] = useState(false);
-  const rows = useMemo(() => order.filter(id => items[id]?.holders && snapshot[id]).map(id => snapshot[id]!), [order, items, snapshot]);
+  const rows = useMemo(() => order.filter(id => items[id]?.holders && items[id]!.state !== "unavailable" && snapshot[id]).map(id => snapshot[id]!), [order, items, snapshot]);
   const done = rows.filter(r => items[r.id]?.state === "done");
   if (!rows.length) return <Empty title="На телефоне пусто" text="Скачайте запись, плейлист или всю медиатеку кнопкой «Скачать»."
     action={<Button label="Открыть медиатеку" onPress={() => router.navigate("/")} />} />;

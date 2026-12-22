@@ -20,6 +20,10 @@ Ougi — сам веер, сервисы — его пластины. Виден
 `https://923573.cloud4box.ru:8448/download`
 ([verify](.ai/features/02-kaname-updates/verify.md)).
 
+[03. Быстрое скачивание и скачивание в фоне](.ai/features/03-fast-background-downloads/README.md):
+очередь качает три файла сразу, без пауз на большой медиатеке, докачивает прерванное и
+на Android продолжает при погашенном экране с уведомлением. Влито 22.12.2026.
+
 ## Стек и проверки
 
 Expo SDK 58 (React Native 0.88, New Architecture) · TypeScript · Expo Router ·

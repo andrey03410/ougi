@@ -42,7 +42,12 @@ npx tsc --noEmit
   HTTP-заголовки (`Authorization`). Действует только вместе с
   `expo.autolinking.android.buildFromSource: ["expo-audio"]` в `package.json`:
   иначе берётся готовый AAR без патча. Второй пункт патча — `Playable.play()` заново
-  готовит ExoPlayer после ошибки источника. При обновлении expo-audio патч
+  готовит ExoPlayer после ошибки источника. Третий — `addAll`: очередь на тысячи
+  треков одним вызовом. iOS (`AudioPlaylist.swift`, тоже через `buildFromSource`):
+  готовы только текущий трек и пять следующих, а замена соседнего не перезапускает
+  текущий — `AVPlayerItem` на каждый из тысяч треков вешал приложение. Обновляй патч с
+  `npx patch-package expo-audio --exclude 'android/build/|package\.json$'`, иначе в него
+  попадут результаты сборки. При обновлении expo-audio патч
   переносится или удаляется, если upstream научился сам.
 - Cleartext HTTP для стенда: Android — `usesCleartextTraffic` через
   `expo-build-properties`, iOS — `NSAllowsArbitraryLoads` в `app.json`.

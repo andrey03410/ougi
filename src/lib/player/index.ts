@@ -96,6 +96,21 @@ let engineMap: number[] = [];
 /** The source URI loaded at each engine position, to swap single tracks when downloads change. */
 let engineUris: string[] = [];
 let started = false;
+/** Playback was asked for, though the engine may not have reported it yet: such a queue must not be rebuilt paused. */
+let playIntent = false;
+/** The set of playable tracks changed while one was playing: the queue is rebuilt on the next «Играть».
+ *  Not on a pause: that would cancel the return of the sound after a call. */
+let rebuildPending = false;
+
+function play() {
+  playIntent = true;
+  engine!.play();
+}
+
+function stopEngine() {
+  playIntent = false;
+  engine?.pause();
+}
 
 function sourceOf(entry: PlayEntry): { source: AudioSource; origin: PlayerState["origin"] } | null {
   const copy = localCopy(entry.id);
@@ -123,6 +138,8 @@ export function startPlayer() {
   engine.addListener("playlistStatusUpdate", status => {
     const state = usePlayer.getState();
     if (state.youtube) return;
+    if (status.playing) playIntent = true;
+    else if ((state.playing && !status.isBuffering) || "error" in status) playIntent = false;
     usePlayer.setState({
       playing: status.playing, buffering: status.isBuffering,
       position: status.currentTime, duration: status.duration || state.entries[state.index]?.duration || 0,
@@ -135,9 +152,14 @@ export function startPlayer() {
   });
   engine.addListener("trackChanged", ({ previousIndex, currentIndex }) => {
     const queueIndex = engineMap[currentIndex];
-    if (queueIndex === undefined) return;
+    // A rebuilt queue reports its way to the current track step by step: only the final place counts.
+    if (queueIndex === undefined || currentIndex !== engine!.currentIndex) return;
+    const { entries, index: shown } = usePlayer.getState();
+    // The shown record has no source, so the rebuilt engine stands at its first track: that is not an advance.
+    if (!engineMap.includes(shown) && !engine!.playing) return;
+    // Our own jump: the state is already there, nothing advanced by itself.
+    if (queueIndex === shown) { refreshNearby(); return; }
     const previous = engineMap[previousIndex];
-    const { entries } = usePlayer.getState();
     if (previous !== undefined && entries[previous]) void cacheAfterPlay(entries[previous]!.id);
     // In the foreground a YouTube record between two own files is played instead of being skipped.
     const skipped = previous !== undefined && queueIndex > previous + 1 ? entries.slice(previous + 1, queueIndex).findIndex(e => !e.audioUrl && e.youtubeId) : -1;
@@ -147,12 +169,14 @@ export function startPlayer() {
     }
     recordListening.end("ended");
     applyCurrent(queueIndex, "advance");
+    refreshNearby();
   });
   restoreQueue();
-  // Local copies load after the queue is restored and change as downloads finish:
-  // switch the paused queue to them (a playing track keeps its source until it changes).
+  // Local copies load after the queue is restored: the whole queue switches to them then and when the
+  // network comes or goes. A finished download concerns the nearby tracks only.
   useOffline.subscribe((state, previous) => {
-    if (state.items !== previous.items || state.online !== previous.online) refreshSources();
+    if (state.loaded !== previous.loaded || state.online !== previous.online) refreshSources();
+    else if (state.items !== previous.items || state.totals.cacheBytes !== previous.totals.cacheBytes) refreshNearby();
   });
   // Media sources capture the header when they are created: renewed tokens go to queued tracks.
   useAuth.subscribe((state, previous) => { if (state.token && state.token !== previous.token) refreshSources(); });
@@ -186,17 +210,23 @@ function activateLockScreen(entry: PlayEntry) {
 function rebuildEngine(startIndex: number, autoplay: boolean, record = true) {
   if (!engine) startPlayer();
   const { entries } = usePlayer.getState();
-  engine!.pause();
+  stopEngine();
+  // Its own stop is not a pause by the owner: a late status must not clear the intent below.
+  if (!usePlayer.getState().youtube) usePlayer.setState({ playing: false });
+  rebuildPending = false;
   engine!.clear();
   engineMap = [];
   engineUris = [];
+  const sources: AudioSource[] = [];
   entries.forEach((entry, i) => {
     const resolved = sourceOf(entry);
     if (!resolved) return;
-    engine!.add(resolved.source);
+    sources.push(resolved.source);
     engineMap.push(i);
     engineUris.push(sourceUri(resolved.source));
   });
+  // One native call for the whole queue (our patch of expo-audio).
+  (engine as unknown as { addAll: (sources: AudioSource[]) => void }).addAll(sources);
   engine!.loop = usePlayer.getState().repeat === "one" ? "single" : usePlayer.getState().repeat === "all" ? "all" : "none";
   const target = engineMap.indexOf(startIndex);
   const entry = entries[startIndex];
@@ -204,7 +234,7 @@ function rebuildEngine(startIndex: number, autoplay: boolean, record = true) {
     engine!.skipTo(target);
     if (autoplay) {
       activateLockScreen(entry!);
-      engine!.play();
+      play();
     } else lockScreenSince = 0;
   }
   applyCurrent(startIndex, "manual", target >= 0, record);
@@ -248,8 +278,9 @@ export function toggle() {
   const { playing, index, entries, youtube } = usePlayer.getState();
   if (youtube) { usePlayer.setState({ playing: !playing }); return; }
   if (index < 0 || !engine) return;
-  if (playing) engine.pause();
+  if (playing) stopEngine();
   else {
+    if (rebuildPending) refreshSources();
     if (engine.trackCount === 0 && entries.length) { rebuildEngine(index, true); return; }
     // The current record has no playable source now (offline, not downloaded): go on to the next one that has.
     if (engineMap.indexOf(index) < 0) {
@@ -259,27 +290,30 @@ export function toggle() {
       return;
     }
     if (!lockScreenSince && entries[index]) activateLockScreen(entries[index]);
-    engine.play();
+    play();
   }
 }
 
-export function pause() {
-  engine?.pause();
-  if (usePlayer.getState().youtube) usePlayer.setState({ playing: false });
-}
-
 export function selectIndex(index: number, trigger: "manual" | "advance" = "manual") {
-  const { entries } = usePlayer.getState();
+  const { entries, index: previousIndex } = usePlayer.getState();
   if (!entries[index]) return;
   recordListening.end(trigger === "manual" ? "manual" : "ended");
+  if (trigger === "manual" && previousIndex !== index && entries[previousIndex]) void cacheAfterPlay(entries[previousIndex]!.id);
   const target = engineMap.indexOf(index);
+  if (target < 0 && engine && sourceOf(entries[index]!)) {
+    // It became playable after the queue was loaded: the network is back or the file has arrived.
+    usePlayer.setState({ youtube: false });
+    rebuildEngine(index, true);
+    return;
+  }
   if (target >= 0 && engine) {
     usePlayer.setState({ youtube: false });
+    refreshAt(target);
     engine.skipTo(target);
-    engine.play();
+    play();
     applyCurrent(index, trigger);
   } else {
-    engine?.pause();
+    stopEngine();
     applyCurrent(index, trigger);
     if (!entries[index]!.youtubeId || !useOffline.getState().online)
       usePlayer.setState({ error: useOffline.getState().online ? "Запись недоступна: у неё нет своего файла" : "Нет сети: запись не скачана", playing: false });
@@ -335,6 +369,11 @@ export function cycleRepeat() {
 }
 
 /** Shuffle keeps the current record and returns to the original order when switched off. */
+export function pause() {
+  stopEngine();
+  if (usePlayer.getState().youtube) usePlayer.setState({ playing: false });
+}
+
 export function toggleShuffle() {
   const { shuffle, entries, index, original } = usePlayer.getState();
   const current = entries[index];
@@ -347,7 +386,7 @@ export function toggleShuffle() {
     list = [current, ...rest.map(id => byId.get(id)!)];
   }
   const position = usePlayer.getState().position;
-  const wasPlaying = usePlayer.getState().playing;
+  const wasPlaying = usePlayer.getState().playing || playIntent;
   usePlayer.setState({ entries: list, shuffle: !shuffle, original: shuffle ? null : entries.map(e => e.id), index: list.indexOf(current) });
   rebuildEngine(list.indexOf(current), wasPlaying, false);
   if (position > 1) void engine?.seekTo(position);
@@ -391,13 +430,13 @@ function replaceQueue(list: PlayEntry[]) {
   const index = current ? list.findIndex(e => e.id === current.id) : 0;
   usePlayer.setState({ entries: list, index, original: null, shuffle: false });
   // The engine's sources are rebuilt; the current track continues from its position.
-  rebuildEngine(index, playing, current?.id !== list[index]?.id);
+  rebuildEngine(index, playing || playIntent, current?.id !== list[index]?.id);
   if (position > 1) void engine?.seekTo(position);
 }
 
 export function clearQueue() {
   recordListening.end("manual");
-  engine?.pause();
+  stopEngine();
   engine?.clear();
   engine?.clearLockScreenControls();
   lockScreenSince = 0;
@@ -407,34 +446,62 @@ export function clearQueue() {
 }
 
 /**
- * Called after downloads change: every queued track switches to its local copy (or back to the
- * network when a copy is removed). A playing track keeps going; only the other positions are swapped.
+ * Switches the whole queue to the sources that suit now: local copies, the network, a renewed token.
+ * A playing track keeps going, then only the tracks around it change.
  */
-export function refreshSources() {
+export function refreshSources(): void {
   const { index, entries, playing, position } = usePlayer.getState();
   if (index < 0 || !entries.length || !engine) return;
+  if (playing) {
+    rebuildPending = true;
+    return refreshNearby();
+  }
+  rebuildPending = false;
   const resolved = entries.map(entry => sourceOf(entry));
   const playable = resolved.flatMap((r, i) => (r ? [i] : []));
   const sameTracks = playable.length === engineMap.length && playable.every((i, k) => engineMap[k] === i);
-  if (!playing) {
-    const changed = !sameTracks || playable.some((i, k) => sourceUri(resolved[i]!.source) !== engineUris[k]);
-    if (!changed) return;
-    rebuildEngine(index, false, false);
-    if (position > 1) void engine.seekTo(position);
-    return;
+  if (sameTracks && playable.every((i, k) => sourceUri(resolved[i]!.source) === engineUris[k])) return;
+  rebuildEngine(index, playIntent, false);
+  if (position > 1) void engine.seekTo(position);
+}
+
+/** Tracks after the current one that always have their best source. */
+const NEARBY = 5;
+
+/**
+ * Swaps the sources of the tracks around the current one: what was downloaded meanwhile plays from the phone.
+ * The rest of the queue follows as playback reaches it. Runs for every finished file, so it must not
+ * depend on the length of the queue: rebuilding a queue of 3000 tracks blocks the main thread.
+ */
+function refreshNearby(): void {
+  const { index, playing, youtube } = usePlayer.getState();
+  const currentAt = engineMap.indexOf(index), length = engineMap.length;
+  if (!engine || currentAt < 0) return;
+  // The paused track itself: its file has arrived or was removed.
+  if (!playing && !youtube && (staleAt(currentAt) || !sourceAt(currentAt))) return refreshSources();
+  for (let step = -1; step <= NEARBY; step++) {
+    const k = (currentAt + step + length) % length;
+    if (k !== currentAt) refreshAt(k);
   }
-  // While playing, the set of tracks stays as it is; changed sources are swapped in place.
-  if (!sameTracks) return;
-  const currentAt = engineMap.indexOf(index);
-  engineMap.forEach((queueIndex, k) => {
-    if (k === currentAt) return;
-    const next = resolved[queueIndex]!;
-    const uri = sourceUri(next.source);
-    if (uri === engineUris[k]) return;
-    engine!.remove(k);
-    engine!.insert(next.source, k);
-    engineUris[k] = uri;
-  });
+}
+
+function sourceAt(k: number): AudioSource | undefined {
+  return sourceOf(usePlayer.getState().entries[engineMap[k]!]!)?.source;
+}
+
+/** The source the track at this engine position should have now, if it is not the loaded one. */
+function staleAt(k: number): AudioSource | null {
+  const source = sourceAt(k);
+  return source && sourceUri(source) !== engineUris[k] ? source : null;
+}
+
+function refreshAt(k: number) {
+  const source = staleAt(k);
+  // The engine may already be there while its event is on the way.
+  if (!source || k === engine!.currentIndex) return;
+  engine!.remove(k);
+  engine!.insert(source, k);
+  engineUris[k] = sourceUri(source);
 }
 
 /** Address plus the Authorization header: a renewed Kaname token makes queued network sources stale. */
