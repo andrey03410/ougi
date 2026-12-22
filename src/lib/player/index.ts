@@ -147,12 +147,14 @@ export function startPlayer() {
     }
     recordListening.end("ended");
     applyCurrent(queueIndex, "advance");
+    refreshNearby();
   });
   restoreQueue();
-  // Local copies load after the queue is restored and change as downloads finish:
-  // switch the paused queue to them (a playing track keeps its source until it changes).
+  // Local copies load after the queue is restored: the whole queue switches to them then and when the
+  // network comes or goes. A finished download concerns the nearby tracks only.
   useOffline.subscribe((state, previous) => {
-    if (state.items !== previous.items || state.online !== previous.online) refreshSources();
+    if (state.loaded !== previous.loaded || state.online !== previous.online) refreshSources();
+    else if (state.items !== previous.items) refreshNearby();
   });
   // Media sources capture the header when they are created: renewed tokens go to queued tracks.
   useAuth.subscribe((state, previous) => { if (state.token && state.token !== previous.token) refreshSources(); });
@@ -190,13 +192,18 @@ function rebuildEngine(startIndex: number, autoplay: boolean, record = true) {
   engine!.clear();
   engineMap = [];
   engineUris = [];
+  const sources: AudioSource[] = [];
   entries.forEach((entry, i) => {
     const resolved = sourceOf(entry);
     if (!resolved) return;
-    engine!.add(resolved.source);
+    sources.push(resolved.source);
     engineMap.push(i);
     engineUris.push(sourceUri(resolved.source));
   });
+  // Android: one native call for the whole queue (our patch of expo-audio).
+  const bulk = engine as unknown as { addAll?: (sources: AudioSource[]) => void };
+  if (bulk.addAll) bulk.addAll(sources);
+  else for (const source of sources) engine!.add(source);
   engine!.loop = usePlayer.getState().repeat === "one" ? "single" : usePlayer.getState().repeat === "all" ? "all" : "none";
   const target = engineMap.indexOf(startIndex);
   const entry = entries[startIndex];
@@ -407,34 +414,43 @@ export function clearQueue() {
 }
 
 /**
- * Called after downloads change: every queued track switches to its local copy (or back to the
- * network when a copy is removed). A playing track keeps going; only the other positions are swapped.
+ * Switches the whole queue to the sources that suit now: local copies, the network, a renewed token.
+ * A playing track keeps going, then only the tracks around it change.
  */
 export function refreshSources() {
   const { index, entries, playing, position } = usePlayer.getState();
   if (index < 0 || !entries.length || !engine) return;
+  if (playing) return refreshNearby();
   const resolved = entries.map(entry => sourceOf(entry));
   const playable = resolved.flatMap((r, i) => (r ? [i] : []));
   const sameTracks = playable.length === engineMap.length && playable.every((i, k) => engineMap[k] === i);
-  if (!playing) {
-    const changed = !sameTracks || playable.some((i, k) => sourceUri(resolved[i]!.source) !== engineUris[k]);
-    if (!changed) return;
-    rebuildEngine(index, false, false);
-    if (position > 1) void engine.seekTo(position);
-    return;
-  }
-  // While playing, the set of tracks stays as it is; changed sources are swapped in place.
-  if (!sameTracks) return;
+  if (sameTracks && playable.every((i, k) => sourceUri(resolved[i]!.source) === engineUris[k])) return;
+  rebuildEngine(index, false, false);
+  if (position > 1) void engine.seekTo(position);
+}
+
+/** Tracks after the current one that always have their best source. */
+const NEARBY = 5;
+
+/**
+ * Swaps the sources of the tracks around the current one: what was downloaded meanwhile plays from the phone.
+ * The rest of the queue follows as playback reaches it. Runs for every finished file, so it must not
+ * depend on the length of the queue: rebuilding a queue of 3000 tracks blocks the main thread.
+ */
+function refreshNearby() {
+  const { index, entries } = usePlayer.getState();
   const currentAt = engineMap.indexOf(index);
-  engineMap.forEach((queueIndex, k) => {
-    if (k === currentAt) return;
-    const next = resolved[queueIndex]!;
+  if (!engine || currentAt < 0) return;
+  for (let k = Math.max(0, currentAt - 1); k <= Math.min(engineMap.length - 1, currentAt + NEARBY); k++) {
+    if (k === currentAt) continue;
+    const next = sourceOf(entries[engineMap[k]!]!);
+    if (!next) continue;
     const uri = sourceUri(next.source);
-    if (uri === engineUris[k]) return;
-    engine!.remove(k);
-    engine!.insert(next.source, k);
+    if (uri === engineUris[k]) continue;
+    engine.remove(k);
+    engine.insert(next.source, k);
     engineUris[k] = uri;
-  });
+  }
 }
 
 /** Address plus the Authorization header: a renewed Kaname token makes queued network sources stale. */
