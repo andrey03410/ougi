@@ -381,13 +381,16 @@ type Active = { row: FileRow; title: string; written: number; total: number; tas
 
 /** Several at once: small files and covers mostly wait for the round trip, not for the bandwidth. */
 const PARALLEL = 3;
-const RETRY_MS = 30_000;
+/** A blip is retried soon, an outage every half a minute. */
+const RETRY_MS = { first: 3_000, max: 30_000 };
 const active = new Map<string, Active>();
 let queue: Promise<void> | null = null;
 /** Set when only the OS background task runs the queue. */
 let queueDeadline: number | undefined;
 /** After a dropped connection no new file starts until this time. */
 let holdUntil = 0;
+/** Pauses in a row without a finished file between them. */
+let outages = 0;
 let wakeQueue: () => void = () => {};
 /** The owner pressed «Приостановить»: nothing resumes until «Продолжить», also after a restart. */
 let userPaused = false;
@@ -401,6 +404,12 @@ export function downloadNetworkAllowed(): boolean {
 function networkAllows(): boolean {
   const { online, wifi, settings } = useOffline.getState();
   return online && (wifi || settings.allowCellular);
+}
+
+/** Several transfers drop at once: that is one pause. */
+function holdQueue() {
+  if (Date.now() < holdUntil) return;
+  holdUntil = Date.now() + Math.min(RETRY_MS.max, RETRY_MS.first * 2 ** outages++);
 }
 
 /** Stops a transfer; the received part stays on the disk and the file goes back to the queue. */
@@ -463,7 +472,7 @@ async function drainQueue() {
       if (!row) break;
       if (!fits(row)) { full = true; await fail(row, "Недостаточно места на телефоне"); break; }
       const work: Promise<void> = download(row)
-        .catch(() => { holdUntil = Date.now() + RETRY_MS; })
+        .catch(holdQueue)
         .finally(() => running.delete(work));
       running.add(work);
     }
@@ -525,7 +534,7 @@ async function mark(row: FileRow, patch: Partial<Pick<FileRow, "state" | "downlo
 /** `downloaded` stays: the received part is on the disk and counts for a retry and for the removal. */
 const fail = (row: FileRow, error: string) => mark(row, { state: "failed", error });
 
-/** Failures of a file in a row; the third one marks it failed. */
+/** Failures of a file in a row: the third refusal of the server or the tenth lost connection marks it failed. */
 const failuresOf = new Map<string, number>();
 /** iOS continues a file by its own data and only while the app lives. */
 const resumeData = new Map<string, string>();
@@ -549,6 +558,7 @@ async function download(row: FileRow): Promise<void> {
     discard(row.path);
     await file.move(new File(row.path));
     failuresOf.delete(row.key);
+    outages = 0;
     await mark(row, { state: "done", downloaded: size, bytes: row.bytes ?? size });
     // The download was removed while the file was coming: do not leave an orphan behind.
     if (ledger.rows.get(row.key) !== row) return discard(row.path);
@@ -622,14 +632,14 @@ async function failed(entry: Active, part: File, error: unknown) {
   const failures = damaged || !entry.received ? (failuresOf.get(row.key) ?? 0) + 1 : 0;
   // 401: the header went stale — renew and go on; a refused renewal marks the sign-in.
   const renewed = status === "401" && (await refreshTokens());
-  const again = entry.stopped || (failures < 3 && (damaged || !status || status === "401" || status.startsWith("5")));
+  const again = entry.stopped || (!status && !damaged ? failures < 10 : failures < 3 && (damaged || status === "401" || status!.startsWith("5")));
   if (!again) {
     failuresOf.delete(row.key);
     return fail(row, status === "404" ? "Файл больше не доступен на сервере" : message);
   }
   if (!entry.stopped) failuresOf.set(row.key, failures);
   // The connection dropped: wait for the network instead of failing every queued file.
-  if (!entry.stopped && !renewed && !damaged) holdUntil = Date.now() + RETRY_MS;
+  if (!entry.stopped && !renewed && !damaged) holdQueue();
   await mark(row, { state: "queued", downloaded: damaged ? 0 : Math.max(1, part.exists ? part.size ?? 0 : 0), error: null });
 }
 
