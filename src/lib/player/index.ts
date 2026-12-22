@@ -104,7 +104,7 @@ function play() {
   engine!.play();
 }
 
-export function pause() {
+function stopEngine() {
   playIntent = false;
   engine?.pause();
 }
@@ -168,7 +168,7 @@ export function startPlayer() {
   // network comes or goes. A finished download concerns the nearby tracks only.
   useOffline.subscribe((state, previous) => {
     if (state.loaded !== previous.loaded || state.online !== previous.online) refreshSources();
-    else if (state.items !== previous.items) refreshNearby();
+    else if (state.items !== previous.items || state.totals.cacheBytes !== previous.totals.cacheBytes) refreshNearby();
   });
   // Media sources capture the header when they are created: renewed tokens go to queued tracks.
   useAuth.subscribe((state, previous) => { if (state.token && state.token !== previous.token) refreshSources(); });
@@ -202,7 +202,7 @@ function activateLockScreen(entry: PlayEntry) {
 function rebuildEngine(startIndex: number, autoplay: boolean, record = true) {
   if (!engine) startPlayer();
   const { entries } = usePlayer.getState();
-  pause();
+  stopEngine();
   engine!.clear();
   engineMap = [];
   engineUris = [];
@@ -269,7 +269,7 @@ export function toggle() {
   const { playing, index, entries, youtube } = usePlayer.getState();
   if (youtube) { usePlayer.setState({ playing: !playing }); return; }
   if (index < 0 || !engine) return;
-  if (playing) pause();
+  if (playing) stopEngine();
   else {
     if (engine.trackCount === 0 && entries.length) { rebuildEngine(index, true); return; }
     // The current record has no playable source now (offline, not downloaded): go on to the next one that has.
@@ -285,17 +285,18 @@ export function toggle() {
 }
 
 export function selectIndex(index: number, trigger: "manual" | "advance" = "manual") {
-  const { entries } = usePlayer.getState();
+  const { entries, index: previousIndex } = usePlayer.getState();
   if (!entries[index]) return;
   recordListening.end(trigger === "manual" ? "manual" : "ended");
   const target = engineMap.indexOf(index);
   if (target >= 0 && engine) {
     usePlayer.setState({ youtube: false });
+    if (target !== engineMap.indexOf(previousIndex)) refreshAt(target);
     engine.skipTo(target);
     play();
     applyCurrent(index, trigger);
   } else {
-    pause();
+    stopEngine();
     applyCurrent(index, trigger);
     if (!entries[index]!.youtubeId || !useOffline.getState().online)
       usePlayer.setState({ error: useOffline.getState().online ? "Запись недоступна: у неё нет своего файла" : "Нет сети: запись не скачана", playing: false });
@@ -351,6 +352,11 @@ export function cycleRepeat() {
 }
 
 /** Shuffle keeps the current record and returns to the original order when switched off. */
+export function pause() {
+  stopEngine();
+  if (usePlayer.getState().youtube) usePlayer.setState({ playing: false });
+}
+
 export function toggleShuffle() {
   const { shuffle, entries, index, original } = usePlayer.getState();
   const current = entries[index];
@@ -413,7 +419,7 @@ function replaceQueue(list: PlayEntry[]) {
 
 export function clearQueue() {
   recordListening.end("manual");
-  pause();
+  stopEngine();
   engine?.clear();
   engine?.clearLockScreenControls();
   lockScreenSince = 0;
@@ -447,19 +453,33 @@ const NEARBY = 5;
  * depend on the length of the queue: rebuilding a queue of 3000 tracks blocks the main thread.
  */
 function refreshNearby() {
-  const { index, entries } = usePlayer.getState();
-  const currentAt = engineMap.indexOf(index);
+  const { index, playing, position } = usePlayer.getState();
+  const currentAt = engineMap.indexOf(index), length = engineMap.length;
   if (!engine || currentAt < 0) return;
-  for (let k = Math.max(0, currentAt - 1); k <= Math.min(engineMap.length - 1, currentAt + NEARBY); k++) {
-    if (k === currentAt) continue;
-    const next = sourceOf(entries[engineMap[k]!]!);
-    if (!next) continue;
-    const uri = sourceUri(next.source);
-    if (uri === engineUris[k]) continue;
-    engine.remove(k);
-    engine.insert(next.source, k);
-    engineUris[k] = uri;
+  if (!playing && !playIntent && staleAt(currentAt)) {
+    // The paused track itself: its file has arrived or was removed.
+    rebuildEngine(index, false, false);
+    if (position > 1) void engine.seekTo(position);
+    return;
   }
+  for (let step = -1; step <= NEARBY; step++) {
+    const k = (currentAt + step + length) % length;
+    if (k !== currentAt) refreshAt(k);
+  }
+}
+
+/** The source the track at this engine position should have now, if it is not the loaded one. */
+function staleAt(k: number): AudioSource | null {
+  const source = sourceOf(usePlayer.getState().entries[engineMap[k]!]!)?.source;
+  return source && sourceUri(source) !== engineUris[k] ? source : null;
+}
+
+function refreshAt(k: number) {
+  const source = staleAt(k);
+  if (!source) return;
+  engine!.remove(k);
+  engine!.insert(source, k);
+  engineUris[k] = sourceUri(source);
 }
 
 /** Address plus the Authorization header: a renewed Kaname token makes queued network sources stale. */
