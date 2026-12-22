@@ -2,12 +2,12 @@
 id: 03
 title: Быстрое скачивание медиатеки и скачивание в фоне
 track: product
-stage: review
+stage: merged
 branch: codex/03-fast-background-downloads
 pr: https://github.com/andrey03410/ougi/pull/6
 paired:
 started: 2026-12-22
-merged:
+merged: 2026-12-22
 ---
 
 # 03. Быстрое скачивание медиатеки и скачивание в фоне
