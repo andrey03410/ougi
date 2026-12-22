@@ -98,7 +98,8 @@ let engineUris: string[] = [];
 let started = false;
 /** Playback was asked for, though the engine may not have reported it yet: such a queue must not be rebuilt paused. */
 let playIntent = false;
-/** The set of playable tracks changed while one was playing: the queue is rebuilt when it stops. */
+/** The set of playable tracks changed while one was playing: the queue is rebuilt on the next «Играть».
+ *  Not on a pause: that would cancel the return of the sound after a call. */
 let rebuildPending = false;
 
 function play() {
@@ -148,13 +149,14 @@ export function startPlayer() {
       recordListening.end("ended");
       usePlayer.setState({ playing: false });
     }
-    if (rebuildPending && !status.playing && !playIntent) refreshSources();
   });
   engine.addListener("trackChanged", ({ previousIndex, currentIndex }) => {
     const queueIndex = engineMap[currentIndex];
     // A rebuilt queue reports its way to the current track step by step: only the final place counts.
     if (queueIndex === undefined || currentIndex !== engine!.currentIndex) return;
     const { entries, index: shown } = usePlayer.getState();
+    // The shown record has no source, so the rebuilt engine stands at its first track: that is not an advance.
+    if (!engineMap.includes(shown) && !engine!.playing) return;
     // Our own jump: the state is already there, nothing advanced by itself.
     if (queueIndex === shown) { refreshNearby(); return; }
     const previous = engineMap[previousIndex];
@@ -278,6 +280,7 @@ export function toggle() {
   if (index < 0 || !engine) return;
   if (playing) stopEngine();
   else {
+    if (rebuildPending) refreshSources();
     if (engine.trackCount === 0 && entries.length) { rebuildEngine(index, true); return; }
     // The current record has no playable source now (offline, not downloaded): go on to the next one that has.
     if (engineMap.indexOf(index) < 0) {

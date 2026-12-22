@@ -99,7 +99,7 @@ index 6d26c72..c21872f 100644
          playlist.insert(source: source, at: index)
        }
 diff --git a/node_modules/expo-audio/ios/AudioPlaylist.swift b/node_modules/expo-audio/ios/AudioPlaylist.swift
-index 38e158f..b8eac69 100644
+index 38e158f..822fb90 100644
 --- a/node_modules/expo-audio/ios/AudioPlaylist.swift
 +++ b/node_modules/expo-audio/ios/AudioPlaylist.swift
 @@ -23,6 +23,29 @@ public class AudioPlaylist: SharedRef<AVQueuePlayer>, Playable, LockScreenPlayab
@@ -179,7 +179,7 @@ index 38e158f..b8eac69 100644
 -    if wasPlaying {
 -      play(at: currentRate)
 +    playerItems.insert(nil, at: index)
-+    if ref.currentItem == nil {
++    if ref.currentItem == nil && sources.count == 1 {
 +      previousTrackIndex = index
 +      rebuildPlaylist(startingAt: index)
 +    } else if index <= current {

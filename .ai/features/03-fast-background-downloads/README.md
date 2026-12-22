@@ -4,7 +4,7 @@ title: Быстрое скачивание медиатеки и скачива�
 track: product
 stage: review
 branch: codex/03-fast-background-downloads
-pr:
+pr: https://github.com/andrey03410/ougi/pull/6
 paired:
 started: 2026-12-22
 merged:
