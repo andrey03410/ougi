@@ -27,10 +27,11 @@ src/lib/            auth.ts (вход Kaname, токены), session.ts (вхо�
                     config.ts (адреса сайта Ougi, Hibiki и issuer), query.ts,
                     hibiki/contracts.ts, offline/, player/
 modules/ougi-updater/ локальный нативный модуль Android: установка APK через PackageInstaller
+modules/ougi-downloads/ локальный нативный модуль Android: фоновое скачивание, SHA-256
 plugins/            with-release-signing: подпись release ключом Ougi из переменных окружения
 server/             сайт Ougi (Fastify) — карточка [site](site.md)
 src/ui/             токены «Тихий звук», примитивы, лист, тосты, подтверждения
-patches/            patch-package: expo-audio (заголовки треков на Android)
+patches/            patch-package: expo-audio (заголовки треков, большие очереди)
 ```
 
 Приложение — агрегатор с разделением по сервисам: экран «Сервисы» («Ещё → Все

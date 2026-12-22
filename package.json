@@ -85,6 +85,11 @@
         "buildFromSource": [
           "expo-audio"
         ]
+      },
+      "ios": {
+        "buildFromSource": [
+          "expo-audio"
+        ]
       }
     }
   }
