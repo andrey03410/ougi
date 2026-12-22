@@ -2,12 +2,12 @@
 id: 04
 title: Скачивание останавливалось само
 track: product
-stage: build
+stage: merged
 branch: codex/04-download-stops
-pr:
+pr: https://github.com/andrey03410/ougi/pull/8
 paired:
 started: 2026-12-22
-merged:
+merged: 2026-12-22
 ---
 
 # 04. Скачивание останавливалось само
