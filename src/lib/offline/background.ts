@@ -1,8 +1,10 @@
 import * as BackgroundTask from "expo-background-task";
 import * as TaskManager from "expo-task-manager";
+import { AppRegistry } from "react-native";
+import { HEADLESS_TASK } from "ougi-downloads";
 import { restoreSession, useAuth } from "@/lib/auth";
 import { backgroundUpdate } from "@/lib/updates";
-import { backgroundSync } from "./index";
+import { backgroundSync, downloadTask } from "./index";
 
 export const SYNC_TASK = "ougi-offline-sync";
 
@@ -18,6 +20,9 @@ TaskManager.defineTask(SYNC_TASK, async () => {
     return BackgroundTask.BackgroundTaskResult.Failed;
   }
 });
+
+// Started by the Android download job (Ougi 03, T04).
+AppRegistry.registerHeadlessTask(HEADLESS_TASK, () => downloadTask);
 
 export async function registerBackgroundSync() {
   const status = await BackgroundTask.getStatusAsync();
