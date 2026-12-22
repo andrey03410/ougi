@@ -67,16 +67,23 @@ export class Ledger {
     else this.sums.delete(itemId);
   }
 
-  /** The next file to download: sound first, then covers, then video; retried files go last. `busy` keys are still being written. */
+  /**
+   * The next file to download: sound first, then covers, then video. Within a role an interrupted file is finished
+   * before a new one is started; files that just failed go last. `busy` keys are still being written.
+   */
   next(busy?: { has(key: string): boolean }): FileRow | null {
     let best: FileRow | null = null;
     for (const row of this.rows.values()) {
       if (row.state !== "queued" || busy?.has(row.key)) continue;
-      if (!best || ROLE_ORDER[row.role] < ROLE_ORDER[best.role] ||
-        (row.role === best.role && row.updatedAt < best.updatedAt)) best = row;
+      if (!best || before(row, best)) best = row;
     }
     return best;
   }
+}
+
+function before(a: FileRow, b: FileRow): boolean {
+  if (a.role !== b.role) return ROLE_ORDER[a.role] < ROLE_ORDER[b.role];
+  return !!a.first !== !!b.first ? !!a.first : a.updatedAt < b.updatedAt;
 }
 
 function totalsOf(rows: FileRow[]): FileTotals {
@@ -131,6 +138,19 @@ const RESUME_MARGIN = 1024 ** 2;
 export function resumeOffset(size: number, expected: number | null): number | null {
   if (expected !== null && size > expected) return null;
   return size > RESUME_MARGIN ? size - RESUME_MARGIN : null;
+}
+
+/** Whether an interrupted file goes on from its part. Without a hash the joined file cannot be checked. */
+export function resumable(row: Pick<FileRow, "hash" | "bytes">, size: number): boolean {
+  return !!row.hash && resumeOffset(size, row.bytes) !== null;
+}
+
+/**
+ * Whether a dropped transfer counts as a failure of the file. One that moved the file on does not: it continues from
+ * there. A file cut at the same place every time does, or it would hold the queue for ever.
+ */
+export function stalled(attempt: { received: boolean; written: number; before: number }): boolean {
+  return !attempt.received || attempt.written <= attempt.before;
 }
 
 export function chunks<T>(list: T[], size: number): T[][] {

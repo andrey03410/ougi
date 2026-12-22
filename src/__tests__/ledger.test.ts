@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@jest/globals";
-import { chunks, itemState, Ledger, resumeOffset } from "@/lib/offline/ledger";
+import { chunks, itemState, Ledger, resumable, resumeOffset, stalled } from "@/lib/offline/ledger";
 import type { FileRow } from "@/lib/offline/types";
 
 const row = (key: string, patch: Partial<FileRow> = {}): FileRow => ({
@@ -42,6 +42,34 @@ describe("Ledger", () => {
     const order: string[] = [];
     for (let next = ledger.next(); next; next = ledger.next()) { order.push(next.key); next.state = "done"; }
     expect(order).toEqual(["b/s", "a/retried", "a/c", "a/v"]);
+  });
+
+  it("finishes interrupted files before it starts new ones, but not one that has just failed", () => {
+    const ledger = new Ledger();
+    ledger.load([
+      row("new/s", { updatedAt: 1 }), row("part/s", { updatedAt: 9, downloaded: 50, first: true }), row("part2/s", { updatedAt: 10, downloaded: 2, first: true }),
+      row("failed/s", { updatedAt: 8, downloaded: 90 }), row("v/v", { role: "video", updatedAt: 0, first: true }),
+    ]);
+    const order: string[] = [];
+    for (let next = ledger.next(); next; next = ledger.next()) { order.push(next.key); next.state = "done"; }
+    expect(order).toEqual(["part/s", "part2/s", "new/s", "failed/s", "v/v"]);
+  });
+});
+
+describe("interrupted files", () => {
+  it("go on only from a checkable part that is large enough", () => {
+    const MB = 1024 ** 2;
+    expect(resumable({ hash: "h", bytes: 10 * MB }, 5 * MB)).toBe(true);
+    expect(resumable({ hash: "h", bytes: 10 * MB }, MB / 2)).toBe(false);
+    expect(resumable({ hash: "h", bytes: 10 * MB }, 11 * MB)).toBe(false);
+    expect(resumable({ hash: null, bytes: 10 * MB }, 5 * MB)).toBe(false);
+  });
+
+  it("a drop is a failure of the file unless it moved the file on", () => {
+    expect(stalled({ received: false, written: 0, before: 0 })).toBe(true);
+    expect(stalled({ received: true, written: 500, before: 0 })).toBe(false);
+    expect(stalled({ received: true, written: 900, before: 500 })).toBe(false);
+    expect(stalled({ received: true, written: 500, before: 500 })).toBe(true);
   });
 });
 

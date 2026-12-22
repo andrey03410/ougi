@@ -1,7 +1,7 @@
 import { Platform } from "react-native";
 import { requireOptionalNativeModule, type EventSubscription } from "expo-modules-core";
 
-/** pause: «Приостановить» or a stop by the owner in the system; stopped: the system stopped it and will start it again. */
+/** pause: «Приостановить» in the notification; stopped: the system stopped the job. */
 export type SessionEvent = "pause" | "stopped";
 
 type Native = {

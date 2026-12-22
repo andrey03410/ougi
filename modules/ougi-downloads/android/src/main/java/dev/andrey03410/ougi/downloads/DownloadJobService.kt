@@ -4,6 +4,7 @@ import android.app.Notification
 import android.app.job.JobParameters
 import android.app.job.JobService
 import android.os.Build
+import android.util.Log
 import androidx.annotation.RequiresApi
 
 /** User-initiated data transfer (Android 14+): no quotas, runs with the screen off. */
@@ -24,10 +25,12 @@ class DownloadJobService : JobService(), DownloadSession.Holder {
   override fun onStopJob(params: JobParameters): Boolean {
     this.params = null
     if (DownloadSession.holder === this) DownloadSession.holder = null
-    val byUser = params.stopReason == JobParameters.STOP_REASON_USER
-    if (byUser) DownloadSession.pause() else DownloadSession.listener?.invoke("stopped")
+    Log.i("OugiDownloads", "job stopped, reason ${params.stopReason}")
+    // Not the owner's pause, whatever the reason: only our own buttons pause the queue (Ougi 04).
+    // Without the job the files go on while the app is open; its next opening or sync starts a new one.
+    DownloadSession.listener?.invoke("stopped")
     // The network is gone or the system needs a break: start again when the conditions are back.
-    return !byUser
+    return params.stopReason != JobParameters.STOP_REASON_USER
   }
 
   override fun show(notification: Notification) {

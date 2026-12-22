@@ -8,14 +8,16 @@ import { absoluteUrl } from "@/lib/config";
 import { refreshTokens, restoreSession, useAuth } from "@/lib/auth";
 import { formatBytes, plural } from "@/lib/format";
 import { db, getKv, setKv } from "./db";
-import { chunks, itemState, Ledger, noTotals, resumeOffset, type FileTotals, type ItemOffline } from "./ledger";
+import { chunks, itemState, Ledger, noTotals, resumable, resumeOffset, stalled, type FileTotals, type ItemOffline } from "./ledger";
 import { extension, filesFor, safe, type Wanted } from "./plan";
+import type { SyncPhase } from "./status";
 import { downloadsReleased, holdDownloads, idleDownloads, onDownloadsPaused, releaseDownloads, reportDownloads } from "./session";
 import type { FileRow, LocalCopy, OfflineItem, OfflineLibrary, Subscription, SubscriptionKind } from "./types";
 
 export type { LocalCopy, OfflineItem, Subscription, SubscriptionKind } from "./types";
 export type { ItemOffline } from "./ledger";
 export { filesFor } from "./plan";
+export { downloadStatus } from "./status";
 
 // ---------------------------------------------------------------- settings
 
@@ -23,8 +25,6 @@ export type OfflineSettings = { allowCellular: boolean; videoDefault: boolean; c
 const defaultSettings: OfflineSettings = { allowCellular: false, videoDefault: true, cacheLimit: 2 * 1024 ** 3 };
 
 // ---------------------------------------------------------------- state
-
-type SyncPhase = "idle" | "library" | "playlists" | "files" | "waiting-wifi" | "offline" | "error";
 
 type OfflineState = {
   loaded: boolean;
@@ -35,7 +35,12 @@ type OfflineState = {
   /** The network is up but Hibiki does not answer. */
   serverDown: boolean;
   wifi: boolean;
+  /** The library refresh, or why files wait. Files being downloaded: `running`. */
   phase: SyncPhase;
+  /** The queue is downloading or about to retry. */
+  running: boolean;
+  /** The owner pressed «Приостановить». */
+  paused: boolean;
   message: string | null;
   lastSync: number | null;
   revision: string | null;
@@ -53,7 +58,8 @@ type OfflineState = {
 };
 
 export const useOffline = create<OfflineState>(() => ({
-  loaded: false, online: true, network: true, serverDown: false, wifi: true, phase: "idle", message: null, lastSync: null, revision: null,
+  loaded: false, online: true, network: true, serverDown: false, wifi: true, phase: "idle", running: false, paused: false,
+  message: null, lastSync: null, revision: null,
   settings: defaultSettings, subscriptions: [], items: {}, snapshot: {}, snapshotOrder: [], playlistIds: {},
   playlistTitles: {}, totals: { ...noTotals(), cacheBytes: 0 }, active: [],
 }));
@@ -377,7 +383,9 @@ export async function removeAllDownloads() {
 
 type Active = { row: FileRow; title: string; written: number; total: number; task: DownloadTask | null;
   /** Bytes came in this attempt. */
-  received: boolean; stopped: boolean; paused: boolean };
+  received: boolean;
+  /** How much an earlier attempt had already brought. */
+  before: number; stopped: boolean; paused: boolean };
 
 /** Several at once: small files and covers mostly wait for the round trip, not for the bandwidth. */
 const PARALLEL = 3;
@@ -394,6 +402,10 @@ let outages = 0;
 let wakeQueue: () => void = () => {};
 /** The owner pressed «Приостановить»: nothing resumes until «Продолжить», also after a restart. */
 let userPaused = false;
+function setPaused(paused: boolean) {
+  userPaused = paused;
+  useOffline.setState({ paused });
+}
 
 /** Large files (media, app updates) go over Wi‑Fi, or any network when the owner allowed cellular. */
 export function downloadNetworkAllowed(): boolean {
@@ -448,7 +460,7 @@ export function runQueue(deadline?: number): Promise<void> {
     wakeQueue();
   } else {
     queueDeadline = deadline;
-    queue = drainQueue().finally(() => { queue = null; });
+    queue = drainQueue().finally(() => { queue = null; useOffline.setState({ running: false }); });
   }
   if (!deadline) return queue;
   return Promise.race([queue, new Promise<void>(resolve => setTimeout(resolve, Math.max(0, deadline - Date.now())))]);
@@ -465,7 +477,7 @@ async function drainQueue() {
   if (mayRun() && queueDeadline === undefined) void holdDownloads(!useOffline.getState().settings.allowCellular);
   for (;;) {
     const allowed = mayRun();
-    if (allowed) useOffline.setState({ phase: "files", message: null });
+    if (allowed) useOffline.setState(s => ({ running: true, message: null, phase: s.phase === "library" || s.phase === "playlists" ? s.phase : "idle" }));
     else for (const entry of active.values()) if (!full && !entry.stopped) halt(entry);
     while (allowed && Date.now() >= holdUntil && running.size < PARALLEL) {
       const row = nextRow();
@@ -489,11 +501,12 @@ async function drainQueue() {
 }
 
 function finishQueue(full: boolean) {
+  useOffline.setState({ running: false });
   const { online, network } = useOffline.getState();
   const left = !!nextRow();
   if (full) useOffline.setState({ phase: "error", message: "Недостаточно места на телефоне: скачивание остановлено" });
   else if (left && !userPaused && !networkAllows()) useOffline.setState({ phase: online ? "waiting-wifi" : "offline" });
-  else if (useOffline.getState().phase === "files" || useOffline.getState().phase === "waiting-wifi") useOffline.setState({ phase: "idle" });
+  else if (useOffline.getState().phase === "waiting-wifi") useOffline.setState({ phase: "idle" });
   // Files are left and only the network or the server is missing: hold on for a while.
   if (left && !full && !userPaused && useAuth.getState().token && !useAuth.getState().expired && (!network || !networkAllows())) idleDownloads();
   else if (queueDeadline === undefined) releaseDownloads();
@@ -508,7 +521,7 @@ function fits(row: FileRow): boolean {
 
 /** «Приостановить»: stops the current file and keeps the queue until «Продолжить». */
 export function pauseDownloads() {
-  userPaused = true;
+  setPaused(true);
   void setKv("paused", true);
   stopActive();
   if (!queue) releaseDownloads();
@@ -516,7 +529,7 @@ export function pauseDownloads() {
 
 /** «Продолжить скачивание». */
 export function resumeDownloads() {
-  userPaused = false;
+  setPaused(false);
   void setKv("paused", false);
   void runQueue();
 }
@@ -532,7 +545,16 @@ async function mark(row: FileRow, patch: Partial<Pick<FileRow, "state" | "downlo
 }
 
 /** `downloaded` stays: the received part is on the disk and counts for a retry and for the removal. */
-const fail = (row: FileRow, error: string) => mark(row, { state: "failed", error });
+const fail = (row: FileRow, error: string) => {
+  row.first = false;
+  return mark(row, { state: "failed", error });
+};
+/** After an interruption: how much is on the disk, and whether the file can go on from there. */
+function keepPart(row: FileRow, part: File): number {
+  const size = part.exists ? part.size ?? 0 : 0;
+  row.first = Platform.OS === "android" ? resumable(row, size) : resumeData.has(row.key);
+  return Math.max(1, size);
+}
 
 /** Failures of a file in a row: the third refusal of the server or the tenth lost connection marks it failed. */
 const failuresOf = new Map<string, number>();
@@ -541,7 +563,7 @@ const resumeData = new Map<string, string>();
 
 async function download(row: FileRow): Promise<void> {
   const entry: Active = { row, title: useOffline.getState().snapshot[row.itemId]?.title ?? row.itemId, written: row.downloaded,
-    total: row.bytes ?? 0, task: null, received: false, stopped: false, paused: false };
+    total: row.bytes ?? 0, task: null, received: false, before: row.downloaded, stopped: false, paused: false };
   active.set(row.key, entry);
   const part = new File(`${row.path}.part`);
   try {
@@ -551,7 +573,7 @@ async function download(row: FileRow): Promise<void> {
     const kept = ledger.rows.get(row.key) === row;
     if (!file) {
       if (!kept) return discard(part.uri);
-      return void (await mark(row, { state: "queued", downloaded: Math.max(1, part.exists ? part.size ?? 0 : 0) }));
+      return void (await mark(row, { state: "queued", downloaded: keepPart(row, part) }));
     }
     if (!kept) return discard(file.uri);
     const size = file.size ?? 0;
@@ -628,8 +650,7 @@ async function failed(entry: Active, part: File, error: unknown) {
   if (ledger.rows.get(row.key) !== row) return discard(part.uri);
   // A record may simply have no artwork: that is not a failed download.
   if (row.role === "artwork" && status === "404") return mark(row, { state: "absent", downloaded: 0, error: null });
-  // A dropped connection that still brought bytes is not a failure of the file: it continues from there.
-  const failures = damaged || !entry.received ? (failuresOf.get(row.key) ?? 0) + 1 : 0;
+  const failures = damaged || stalled(entry) ? (failuresOf.get(row.key) ?? 0) + 1 : 0;
   // 401: the header went stale — renew and go on; a refused renewal marks the sign-in.
   const renewed = status === "401" && (await refreshTokens());
   const again = entry.stopped || (!status && !damaged ? failures < 10 : failures < 3 && (damaged || status === "401" || status!.startsWith("5")));
@@ -640,7 +661,10 @@ async function failed(entry: Active, part: File, error: unknown) {
   if (!entry.stopped) failuresOf.set(row.key, failures);
   // The connection dropped: wait for the network instead of failing every queued file.
   if (!entry.stopped && !renewed && !damaged) holdQueue();
-  await mark(row, { state: "queued", downloaded: damaged ? 0 : Math.max(1, part.exists ? part.size ?? 0 : 0), error: null });
+  const downloaded = damaged ? 0 : keepPart(row, part);
+  // One refused connection is a blip; after several others get their turn.
+  if (failures >= 3) row.first = false;
+  await mark(row, { state: "queued", downloaded, error: null });
 }
 
 // ---------------------------------------------------------------- listened cache (P06)
@@ -710,7 +734,7 @@ export function onSync(hook: () => Promise<void>) {
 let syncing: Promise<boolean> | null = null;
 
 export async function sync(reason = "manual", deadline?: number): Promise<void> {
-  syncing ??= doSync(reason).finally(() => { syncing = null; });
+  syncing ??= doSync(reason, deadline).finally(() => { syncing = null; });
   if (!(await syncing)) return;
   // Only the OS background task waits for the files.
   const files = runQueue(deadline);
@@ -718,7 +742,7 @@ export async function sync(reason = "manual", deadline?: number): Promise<void> 
 }
 
 /** Metadata only: snapshot, playlists, reconcile. Downloads run in the queue afterwards. */
-async function doSync(_reason: string): Promise<boolean> {
+async function doSync(_reason: string, deadline?: number): Promise<boolean> {
   if (!useAuth.getState().token || useAuth.getState().expired) return false;
   if (!useOffline.getState().network) { useOffline.setState({ phase: "offline" }); return false; }
   try {
@@ -730,13 +754,20 @@ async function doSync(_reason: string): Promise<boolean> {
     useOffline.setState({ phase: "playlists" });
     await syncPlaylists();
     await setKv("lastSync", Date.now());
-    useOffline.setState({ lastSync: Date.now(), revision: library.revision, phase: "idle" });
+    useOffline.setState({ lastSync: Date.now(), revision: library.revision });
     await reconcile();
+    useOffline.setState({ phase: "idle" });
+    // The files do not wait for the hooks: they refresh every open screen over the network.
+    if (!deadline) void runQueue();
     for (const hook of syncHooks) await hook().catch(() => undefined);
   } catch (error) {
     const status = (error as { status?: number }).status;
     if ((isNetworkError(error) || (status && status >= 502 && status <= 504)) && useOffline.getState().network) { setServerDown(true); return false; }
+    // The server answered, if only with an error.
+    if (status && useOffline.getState().serverDown) setServerDown(false);
     useOffline.setState({ phase: isOnline() ? "error" : "offline", message: error instanceof Error ? error.message : String(error) });
+    // What is queued already does not depend on the list.
+    if (!deadline && isOnline()) void runQueue();
     return false;
   }
   return true;
@@ -820,13 +851,23 @@ async function loadAll() {
   await loadSubscriptions();
   storedRevision = rows.length ? await getKv<string | null>("snapshotRevision", null) : null;
   // Interrupted downloads continue.
-  await database.runAsync("UPDATE files SET state = 'queued' WHERE state = 'downloading'");
-  ledger.load((await database.getAllAsync<any>("SELECT * FROM files")).map(toRow));
+  const rowsNow = (await database.getAllAsync<any>("SELECT * FROM files")).map(toRow);
+  for (const row of rowsNow) {
+    if (row.state === "downloading") {
+      // The process was killed: how much came is known only from the disk.
+      row.state = "queued";
+      const part = new File(`${row.path}.part`);
+      row.downloaded = Math.max(1, part.exists ? part.size ?? 0 : 0);
+      await database.runAsync("UPDATE files SET state = 'queued', downloaded = ? WHERE key = ?", row.downloaded, row.key);
+    }
+    if (row.state === "queued") row.first = Platform.OS === "android" && resumable(row, row.downloaded);
+  }
+  ledger.load(rowsNow);
   desired = computeDesired();
   holders = holdersByItem();
   recountAll();
   await loadCache();
-  userPaused = await getKv("paused", false);
+  setPaused(await getKv("paused", false));
   if (takePauseRequest()) pauseDownloads();
   useOffline.setState({ loaded: true });
 }
@@ -844,8 +885,25 @@ function applyNet(state: NetInfoState, kick = true) {
   useOffline.setState({ network, online, wifi, ...(online ? {} : { phase: "offline" as const }) });
   if (queue && !networkAllows()) stopActive();
   if (!kick) return;
+  // The queue does not wait for the library.
+  if (online) void runQueue();
   if (network && (!was || serverDown)) void sync("network");
-  else if (online) void runQueue();
+}
+
+const UNREACHABLE_MS = 6_000;
+let unreachable: ReturnType<typeof setTimeout> | undefined;
+/**
+ * The system now and then calls a working Wi‑Fi «without internet» for a moment. That alone does not stop the
+ * downloads at once: a real loss drops the transfers by itself.
+ */
+function onNet(state: NetInfoState) {
+  clearTimeout(unreachable);
+  if (!loaded) return;
+  // On another network the files may be forbidden: that applies at once.
+  const allowed = state.type === "wifi" || state.type === "ethernet" || useOffline.getState().settings.allowCellular;
+  if (allowed && state.isConnected !== false && state.isInternetReachable === false && useOffline.getState().network)
+    unreachable = setTimeout(() => applyNet(state), UNREACHABLE_MS);
+  else applyNet(state);
 }
 
 let serverRetry: ReturnType<typeof setTimeout> | undefined;
@@ -871,7 +929,7 @@ export function startOffline(): () => void {
       void runQueue();
       void sync("start");
     });
-    NetInfo.addEventListener(state => { if (loaded) applyNet(state); });
+    NetInfo.addEventListener(onNet);
     AppState.addEventListener("change", state => { if (state === "active") { void runQueue(); void sync("foreground"); } });
     onDownloadsPaused(pauseDownloads);
     // A revoked sign-in is listening-only until the owner signs in again.
