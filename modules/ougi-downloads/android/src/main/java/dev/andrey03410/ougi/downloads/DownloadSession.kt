@@ -46,6 +46,7 @@ internal object DownloadSession {
   /** The network rule the running job was scheduled with. */
   var wifiOnly = true
   const val WIFI_ONLY = "wifiOnly"
+  var pauseRequested = false
   private var text = "Готовим список файлов…"
   private var progress = -1
 
@@ -77,11 +78,18 @@ internal object DownloadSession {
     holder?.show(notification(context))
   }
 
-  fun stop(context: Context) {
+  /** With `keepPending` a job that waits for its network stays scheduled: the system starts it later. */
+  fun stop(context: Context, keepPending: Boolean = false) {
     val current = holder
     holder = null
     current?.finish()
-    if (usesJob) scheduler(context).cancel(JOB_ID)
+    if (usesJob && !keepPending) scheduler(context).cancel(JOB_ID)
+  }
+
+  /** The owner stopped the downloads outside the app. JS takes the flag: it may not be running yet. */
+  fun pause() {
+    pauseRequested = true
+    listener?.invoke("pause")
   }
 
   private fun scheduler(context: Context) = context.getSystemService(JobScheduler::class.java)
@@ -155,7 +163,7 @@ internal object DownloadSession {
 /** «Приостановить» in the notification. */
 class PauseReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
-    DownloadSession.listener?.invoke("pause")
+    DownloadSession.pause()
     DownloadSession.stop(context.applicationContext)
   }
 }

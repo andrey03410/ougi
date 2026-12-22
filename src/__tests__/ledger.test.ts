@@ -45,6 +45,15 @@ describe("Ledger", () => {
   });
 });
 
+describe("Ledger.next", () => {
+  it("does not hand out a file whose previous transfer has not ended yet", () => {
+    const ledger = new Ledger();
+    ledger.load([row("a/a")]);
+    expect(ledger.next(new Set(["a/a"]))).toBeNull();
+    expect(ledger.next(new Set())?.key).toBe("a/a");
+  });
+});
+
 describe("itemState", () => {
   const wanted = [
     { key: "i/a", itemId: "i", fileId: "a", role: "audio" as const, url: "", bytes: 100, hash: null },

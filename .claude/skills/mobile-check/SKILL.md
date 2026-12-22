@@ -204,6 +204,25 @@ isn't responding» — «Close app», это эмулятор, не Ougi.
   you're not a bot». Это ограничение окружения; капчу не обходим. Проверяй,
   что запись открывает встроенный YouTube-плеер и что для неё нет кнопки скачивания.
 
+## 6а. Очередь на большой медиатеке и в фоне
+
+На десятке записей очередь всегда быстрая. Стенду нужны тысячи: записи, связанные с
+короткими файлами, плюс несколько десятков по 20 МБ. Проверяй release-сборку —
+в debug JS в разы медленнее.
+
+```bash
+LOG=$PWD/storage/verification/NN/proxy.log RATE=17000000 node scripts/check-proxy.mjs &   # 19505 → 19504
+adb reverse tcp:19504 tcp:19505          # телефон ходит в Hibiki через журнал запросов
+adb shell input keyevent KEYCODE_POWER   # погасить экран
+adb shell dumpsys battery unplug; adb shell dumpsys deviceidle force-idle   # Doze; назад: unforce, battery reset
+adb shell dumpsys jobscheduler | grep -A30 "JOB #.*/1121"                   # задание, uidt
+adb shell am kill dev.andrey03410.ougi   # процесс убит системой; force-stop отменяет и задание
+```
+
+Смотри в журнале паузы между файлами, число файлов в минуту на экране и с погашенным
+экраном, `range` после обрыва. `svc wifi disable` → задание снято, `enable` →
+система запускает его сама. SHA-256 докачанных файлов сверяй с хэшем в имени.
+
 ## 7. Файлы на устройстве и качество
 
 ```bash

@@ -2,7 +2,7 @@ import NetInfo, { type NetInfoState } from "@react-native-community/netinfo";
 import { Directory, DownloadTask, File, Paths } from "expo-file-system";
 import { AppState, Platform } from "react-native";
 import { create } from "zustand";
-import { fileSha256 } from "ougi-downloads";
+import { fileSha256, takePauseRequest } from "ougi-downloads";
 import { api, authHeaders, isNetworkError } from "@/lib/api";
 import { absoluteUrl } from "@/lib/config";
 import { refreshTokens, restoreSession, useAuth } from "@/lib/auth";
@@ -240,6 +240,8 @@ export function freeSpace(): number {
 // ---------------------------------------------------------------- subscriptions
 
 export async function subscribe(kind: SubscriptionKind, target: string, title: string, video = useOffline.getState().settings.videoDefault) {
+  // «Скачать» is a wish to download now.
+  if (userPaused) resumeDownloads();
   await (await db()).runAsync(
     "INSERT OR REPLACE INTO subscriptions (kind, target, video, title, created_at) VALUES (?, ?, ?, ?, ?)",
     kind, target, video ? 1 : 0, title, Date.now());
@@ -298,6 +300,8 @@ function reconcile(): Promise<void> {
 const values = (count: number, width: number) => Array(count).fill(`(${Array(width).fill("?").join(", ")})`).join(", ");
 
 async function doReconcile() {
+  // The ledger is empty until then, and every file would look new.
+  await load();
   desired = computeDesired();
   holders = holdersByItem();
   const database = await db();
@@ -361,6 +365,7 @@ function discard(path: string) {
 
 /** Removes every downloaded file and subscription; the listened cache is cleared separately. */
 export async function removeAllDownloads() {
+  await load();
   const database = await db();
   await database.runAsync("DELETE FROM subscriptions");
   await loadSubscriptions();
@@ -370,7 +375,9 @@ export async function removeAllDownloads() {
 
 // ---------------------------------------------------------------- download queue
 
-type Active = { row: FileRow; title: string; written: number; total: number; task: DownloadTask | null; stopped: boolean };
+type Active = { row: FileRow; title: string; written: number; total: number; task: DownloadTask | null;
+  /** Bytes came in this attempt. */
+  received: boolean; stopped: boolean; paused: boolean };
 
 /** Several at once: small files and covers mostly wait for the round trip, not for the bandwidth. */
 const PARALLEL = 3;
@@ -382,7 +389,7 @@ let queueDeadline: number | undefined;
 /** After a dropped connection no new file starts until this time. */
 let holdUntil = 0;
 let wakeQueue: () => void = () => {};
-/** The owner pressed «Приостановить»: automatic triggers do not resume until «Продолжить». */
+/** The owner pressed «Приостановить»: nothing resumes until «Продолжить», also after a restart. */
 let userPaused = false;
 
 /** Large files (media, app updates) go over Wi‑Fi, or any network when the owner allowed cellular. */
@@ -399,8 +406,17 @@ function networkAllows(): boolean {
 /** Stops a transfer; the received part stays on the disk and the file goes back to the queue. */
 function halt(entry: Active) {
   entry.stopped = true;
-  if (entry.task?.state === "active") entry.task.pause();
+  pauseTask(entry);
 }
+
+/** A pause that comes before the native transfer began is lost, so the first bytes repeat it. */
+function pauseTask(entry: Active) {
+  if (entry.paused || entry.task?.state !== "active") return;
+  entry.paused = entry.received;
+  entry.task.pause();
+}
+
+const nextRow = () => ledger.next(active);
 
 function stopActive() {
   for (const entry of active.values()) halt(entry);
@@ -435,7 +451,7 @@ async function drainQueue() {
   const running = new Set<Promise<void>>();
   let full = false;
   holdUntil = 0;
-  if (!ledger.next()) return finishQueue(full);
+  if (!nextRow()) return finishQueue(full);
   const mayRun = () => !userPaused && !full && !expired() && !!useAuth.getState().token && networkAllows();
   if (mayRun() && queueDeadline === undefined) void holdDownloads(!useOffline.getState().settings.allowCellular);
   for (;;) {
@@ -443,7 +459,7 @@ async function drainQueue() {
     if (allowed) useOffline.setState({ phase: "files", message: null });
     else for (const entry of active.values()) if (!full && !entry.stopped) halt(entry);
     while (allowed && Date.now() >= holdUntil && running.size < PARALLEL) {
-      const row = ledger.next();
+      const row = nextRow();
       if (!row) break;
       if (!fits(row)) { full = true; await fail(row, "Недостаточно места на телефоне"); break; }
       const work: Promise<void> = download(row)
@@ -451,7 +467,7 @@ async function drainQueue() {
         .finally(() => running.delete(work));
       running.add(work);
     }
-    if (!running.size && (!mayRun() || !ledger.next())) break;
+    if (!running.size && (!mayRun() || !nextRow())) break;
     // Until a file ends, the pause after a dropped connection is over, the deadline comes or someone calls.
     const now = Date.now();
     const until = Math.min(holdUntil > now ? holdUntil : Infinity, queueDeadline !== undefined && queueDeadline > now ? queueDeadline : Infinity);
@@ -465,7 +481,7 @@ async function drainQueue() {
 
 function finishQueue(full: boolean) {
   const { online, network } = useOffline.getState();
-  const left = !!ledger.next();
+  const left = !!nextRow();
   if (full) useOffline.setState({ phase: "error", message: "Недостаточно места на телефоне: скачивание остановлено" });
   else if (left && !userPaused && !networkAllows()) useOffline.setState({ phase: online ? "waiting-wifi" : "offline" });
   else if (useOffline.getState().phase === "files" || useOffline.getState().phase === "waiting-wifi") useOffline.setState({ phase: "idle" });
@@ -478,12 +494,13 @@ function finishQueue(full: boolean) {
 function fits(row: FileRow): boolean {
   if (!row.bytes) return true;
   const coming = [...active.values()].reduce((sum, entry) => sum + Math.max(0, entry.total - entry.written), 0);
-  return row.bytes + coming <= freeSpace() - 200 * 1024 ** 2;
+  return row.bytes - row.downloaded + coming <= freeSpace() - 200 * 1024 ** 2;
 }
 
 /** «Приостановить»: stops the current file and keeps the queue until «Продолжить». */
 export function pauseDownloads() {
   userPaused = true;
+  void setKv("paused", true);
   stopActive();
   if (!queue) releaseDownloads();
 }
@@ -491,6 +508,7 @@ export function pauseDownloads() {
 /** «Продолжить скачивание». */
 export function resumeDownloads() {
   userPaused = false;
+  void setKv("paused", false);
   void runQueue();
 }
 
@@ -504,7 +522,8 @@ async function mark(row: FileRow, patch: Partial<Pick<FileRow, "state" | "downlo
     row.state, row.downloaded, row.bytes, row.error, row.updatedAt, row.key);
 }
 
-const fail = (row: FileRow, error: string) => mark(row, { state: "failed", downloaded: 0, error });
+/** `downloaded` stays: the received part is on the disk and counts for a retry and for the removal. */
+const fail = (row: FileRow, error: string) => mark(row, { state: "failed", error });
 
 /** Failures of a file in a row; the third one marks it failed. */
 const failuresOf = new Map<string, number>();
@@ -512,8 +531,8 @@ const failuresOf = new Map<string, number>();
 const resumeData = new Map<string, string>();
 
 async function download(row: FileRow): Promise<void> {
-  const entry: Active = { row, title: useOffline.getState().snapshot[row.itemId]?.title ?? row.itemId, written: 0, total: row.bytes ?? 0,
-    task: null, stopped: false };
+  const entry: Active = { row, title: useOffline.getState().snapshot[row.itemId]?.title ?? row.itemId, written: row.downloaded,
+    total: row.bytes ?? 0, task: null, received: false, stopped: false, paused: false };
   active.set(row.key, entry);
   const part = new File(`${row.path}.part`);
   try {
@@ -528,7 +547,7 @@ async function download(row: FileRow): Promise<void> {
     if (!kept) return discard(file.uri);
     const size = file.size ?? 0;
     discard(row.path);
-    file.move(new File(row.path));
+    await file.move(new File(row.path));
     failuresOf.delete(row.key);
     await mark(row, { state: "done", downloaded: size, bytes: row.bytes ?? size });
     // The download was removed while the file was coming: do not leave an orphan behind.
@@ -538,7 +557,7 @@ async function download(row: FileRow): Promise<void> {
   } catch (error) {
     await failed(entry, part, error);
   } finally {
-    active.delete(row.key);
+    if (active.get(row.key) === entry) active.delete(row.key);
     entry.task?.release();
     publishSoon();
   }
@@ -550,17 +569,20 @@ async function transfer(entry: Active, part: File): Promise<File | null> {
   const url = absoluteUrl(row.url);
   const options = {
     headers: authHeaders(),
+    // iOS goes on with a background session without asking us, over any network: only when cellular is allowed.
+    sessionType: useOffline.getState().settings.allowCellular ? "background" as const : "foreground" as const,
     onProgress: ({ bytesWritten, totalBytes }: { bytesWritten: number; totalBytes: number }) => {
+      entry.received = true;
       entry.written = bytesWritten;
       if (totalBytes > 0) entry.total = totalBytes;
-      // A stop that came before the native transfer began.
-      if (entry.stopped && entry.task?.state === "active") entry.task.pause();
+      if (entry.stopped) pauseTask(entry);
       if (ledger.rows.get(row.key) !== row) return;
       row.downloaded = bytesWritten;
       touch(row.itemId);
     },
   };
-  const size = row.role !== "artwork" && part.exists ? part.size ?? 0 : 0;
+  // Without a hash there is nothing to check the joined file with: it is downloaded again.
+  const size = row.hash && part.exists ? part.size ?? 0 : 0;
   const offset = Platform.OS === "android" ? resumeOffset(size, row.bytes) : null;
   const saved = offset !== null ? String(offset) : resumeData.get(row.key);
   resumeData.delete(row.key);
@@ -589,14 +611,15 @@ async function transfer(entry: Active, part: File): Promise<File | null> {
 async function failed(entry: Active, part: File, error: unknown) {
   const { row } = entry;
   const message = error instanceof Error ? error.message : String(error);
-  const damaged = message.startsWith("Размер файла") || message.startsWith("Файл не совпал");
-  const status = damaged ? undefined : /\b([45]\d\d)\b/.exec(message)?.[1];
-  if (damaged || row.role === "artwork") discard(part.uri);
+  const status = message.startsWith("Размер файла") ? undefined : /\b([45]\d\d)\b/.exec(message)?.[1];
+  // 416: the part does not fit the server's file. 404: the file is gone, its part is useless.
+  const damaged = message.startsWith("Размер файла") || message.startsWith("Файл не совпал") || status === "416";
+  if (damaged || status === "404" || row.role === "artwork") { discard(part.uri); row.downloaded = 0; }
   if (ledger.rows.get(row.key) !== row) return discard(part.uri);
   // A record may simply have no artwork: that is not a failed download.
   if (row.role === "artwork" && status === "404") return mark(row, { state: "absent", downloaded: 0, error: null });
   // A dropped connection that still brought bytes is not a failure of the file: it continues from there.
-  const failures = damaged || !entry.written ? (failuresOf.get(row.key) ?? 0) + 1 : 0;
+  const failures = damaged || !entry.received ? (failuresOf.get(row.key) ?? 0) + 1 : 0;
   // 401: the header went stale — renew and go on; a refused renewal marks the sign-in.
   const renewed = status === "401" && (await refreshTokens());
   const again = entry.stopped || (failures < 3 && (damaged || !status || status === "401" || status.startsWith("5")));
@@ -689,6 +712,7 @@ async function doSync(_reason: string): Promise<boolean> {
   if (!useAuth.getState().token || useAuth.getState().expired) return false;
   if (!useOffline.getState().network) { useOffline.setState({ phase: "offline" }); return false; }
   try {
+    await load();
     useOffline.setState({ phase: "library", message: null });
     const library = await api<OfflineLibrary>("/offline/library");
     if (useOffline.getState().serverDown) setServerDown(false);
@@ -711,7 +735,9 @@ async function doSync(_reason: string): Promise<boolean> {
 let storedRevision: string | null = null;
 
 async function storeSnapshot(library: OfflineLibrary) {
-  if (library.revision && library.revision === storedRevision) return;
+  // The revision counts one account's changes; once a day the snapshot is stored anyway.
+  const revision = `${useAuth.getState().user?.id}:${library.revision}:${new Date().toISOString().slice(0, 10)}`;
+  if (revision === storedRevision) return;
   const database = await db();
   await database.withTransactionAsync(async () => {
     await database.runAsync("DELETE FROM offline_items");
@@ -719,9 +745,9 @@ async function storeSnapshot(library: OfflineLibrary) {
     for (const part of chunks(library.items, 100))
       await database.runAsync(`INSERT INTO offline_items (id, json, position) VALUES ${values(part.length, 3)}`,
         part.flatMap(item => [item.id, JSON.stringify(item), position++]));
-    await setKv("snapshotRevision", library.revision ?? null);
+    await setKv("snapshotRevision", revision);
   });
-  storedRevision = library.revision ?? null;
+  storedRevision = revision;
   const snapshot: Record<string, OfflineItem> = {};
   for (const item of library.items) snapshot[item.id] = item;
   useOffline.setState({ snapshot, snapshotOrder: library.items.map(i => i.id) });
@@ -790,6 +816,8 @@ async function loadAll() {
   holders = holdersByItem();
   recountAll();
   await loadCache();
+  userPaused = await getKv("paused", false);
+  if (takePauseRequest()) pauseDownloads();
   useOffline.setState({ loaded: true });
 }
 
@@ -828,9 +856,13 @@ export function startOffline(): () => void {
   if (!started) {
     started = true;
     void import("./background").then(m => m.registerBackgroundSync()).catch(() => undefined);
-    void load().then(async () => { applyNet(await NetInfo.fetch(), false); void sync("start"); });
+    void load().then(async () => { applyNet(await NetInfo.fetch(), false);
+      // The queue does not wait for the library: the owner may lock the phone right away.
+      void runQueue();
+      void sync("start");
+    });
     NetInfo.addEventListener(state => { if (loaded) applyNet(state); });
-    AppState.addEventListener("change", state => { if (state === "active") void sync("foreground"); });
+    AppState.addEventListener("change", state => { if (state === "active") { void runQueue(); void sync("foreground"); } });
     onDownloadsPaused(pauseDownloads);
     // A revoked sign-in is listening-only until the owner signs in again.
     useAuth.subscribe((state, previous) => {
@@ -853,11 +885,19 @@ export function startOffline(): () => void {
  */
 export async function downloadTask(): Promise<void> {
   const released = downloadsReleased();
-  if (!queue) idleDownloads();
-  if (!useAuth.getState().ready) await restoreSession();
-  if (!useAuth.getState().token) releaseDownloads();
-  else if (!started) startOffline();
-  else if (!queue) void sync("job");
+  // Lets the job go if nothing below starts the queue; a running queue holds it again.
+  idleDownloads();
+  try {
+    if (!useAuth.getState().ready) await restoreSession();
+    if (!useAuth.getState().token) return releaseDownloads();
+    const first = !started;
+    startOffline();
+    await load();
+    if (userPaused || useAuth.getState().expired) return releaseDownloads();
+    if (!first) { void runQueue(); void sync("job"); }
+  } catch {
+    return releaseDownloads();
+  }
   await released;
 }
 

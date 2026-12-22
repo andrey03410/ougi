@@ -31,7 +31,13 @@ class OugiDownloadsModule : Module() {
 
     AsyncFunction("start") { wifiOnly: Boolean -> DownloadSession.start(context, wifiOnly) }.runOnQueue(Queues.MAIN)
     AsyncFunction("update") { text: String, progress: Int -> DownloadSession.update(context, text, progress) }.runOnQueue(Queues.MAIN)
-    AsyncFunction("stop") { DownloadSession.stop(context) }.runOnQueue(Queues.MAIN)
+    AsyncFunction("stop") { keepPending: Boolean -> DownloadSession.stop(context, keepPending) }.runOnQueue(Queues.MAIN)
+
+    Function("takePause") {
+      val requested = DownloadSession.pauseRequested
+      DownloadSession.pauseRequested = false
+      requested
+    }
 
     /** Asks once per call; without the permission downloads run, only the notification is hidden. */
     Function("askNotifications") {

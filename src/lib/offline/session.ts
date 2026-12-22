@@ -1,13 +1,13 @@
 import { AppState } from "react-native";
 import {
-  askNotifications, onBackgroundDownloads, startBackgroundDownloads, stopBackgroundDownloads, updateBackgroundDownloads,
+  askNotifications, onBackgroundDownloads, startBackgroundDownloads, stopBackgroundDownloads, takePauseRequest, updateBackgroundDownloads,
 } from "ougi-downloads";
 import { getKv, setKv } from "./db";
 
 // Holds the process while the queue has work, so downloads go on with the screen off
 // (Android; Ougi 03, T04). On iOS every call is a no-op.
 
-/** Without a single byte for this long the hold is released: the network or the server is away. */
+/** The queue waits for the network or the server this long before the hold is released. */
 const IDLE_MS = 15 * 60 * 1000;
 const REPORT_MS = 1000;
 
@@ -37,16 +37,17 @@ export async function holdDownloads(wifiOnly: boolean) {
 export function idleDownloads() {
   if (!ended) return;
   clearTimeout(idleTimer);
-  idleTimer = setTimeout(releaseDownloads, IDLE_MS);
+  // A job already stopped by the system waits for Wi‑Fi on its own: only a running one is let go.
+  idleTimer = setTimeout(() => releaseDownloads(true), IDLE_MS);
 }
 
 /** Nothing to download, or the owner paused the queue. */
-export function releaseDownloads() {
+export function releaseDownloads(keepPending = false) {
   clearTimeout(idleTimer);
   reported = "";
   ended?.resolve();
   ended = null;
-  void stopBackgroundDownloads();
+  void stopBackgroundDownloads(keepPending);
 }
 
 /** Progress for the notification. */
@@ -66,7 +67,7 @@ export function downloadsReleased(): Promise<void> {
 
 export function onDownloadsPaused(pause: () => void) {
   onBackgroundDownloads(event => {
-    if (event === "pause") pause();
+    if (event === "pause") { takePauseRequest(); pause(); }
     // The system starts the job again itself when the network is back: do not cancel it meanwhile.
     else clearTimeout(idleTimer);
   });

@@ -67,11 +67,11 @@ export class Ledger {
     else this.sums.delete(itemId);
   }
 
-  /** The next file to download: sound first, then covers, then video; retried files go last. */
-  next(): FileRow | null {
+  /** The next file to download: sound first, then covers, then video; retried files go last. `busy` keys are still being written. */
+  next(busy?: { has(key: string): boolean }): FileRow | null {
     let best: FileRow | null = null;
     for (const row of this.rows.values()) {
-      if (row.state !== "queued") continue;
+      if (row.state !== "queued" || busy?.has(row.key)) continue;
       if (!best || ROLE_ORDER[row.role] < ROLE_ORDER[best.role] ||
         (row.role === best.role && row.updatedAt < best.updatedAt)) best = row;
     }

@@ -25,7 +25,7 @@ class DownloadJobService : JobService(), DownloadSession.Holder {
     this.params = null
     if (DownloadSession.holder === this) DownloadSession.holder = null
     val byUser = params.stopReason == JobParameters.STOP_REASON_USER
-    DownloadSession.listener?.invoke(if (byUser) "pause" else "stopped")
+    if (byUser) DownloadSession.pause() else DownloadSession.listener?.invoke("stopped")
     // The network is gone or the system needs a break: start again when the conditions are back.
     return !byUser
   }

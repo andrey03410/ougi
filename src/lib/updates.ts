@@ -124,7 +124,7 @@ export async function installUpdate(byOwner = false): Promise<void> {
   const { phase, latest } = useUpdates.getState();
   if (!latest || (phase !== "ready" && phase !== "error")) return;
   // The update restarts the app: not while music plays or files are being downloaded.
-  if (!byOwner && (usePlayer.getState().playing || useOffline.getState().phase === "files")) return;
+  if (!byOwner && (usePlayer.getState().playing || useOffline.getState().active.length > 0)) return;
   const file = apkFile(latest);
   if (!file.exists) return void checkForUpdates(true);
   if (!canRequestInstalls()) {

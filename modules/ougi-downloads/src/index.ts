@@ -7,7 +7,8 @@ export type SessionEvent = "pause" | "stopped";
 type Native = {
   start(wifiOnly: boolean): Promise<boolean>;
   update(text: string, progress: number): Promise<void>;
-  stop(): Promise<void>;
+  stop(keepPending: boolean): Promise<void>;
+  takePause(): boolean;
   askNotifications(): void;
   sha256(path: string): Promise<string>;
   addListener(event: "onSession", listener: (event: { event: SessionEvent }) => void): EventSubscription;
@@ -21,7 +22,10 @@ export const HEADLESS_TASK = "OugiDownloads";
 export const startBackgroundDownloads = async (wifiOnly: boolean): Promise<boolean> => (await native?.start(wifiOnly)) ?? false;
 /** Notification text and percent; a negative percent shows an endless bar. */
 export const updateBackgroundDownloads = async (text: string, progress: number) => native?.update(text, Math.round(progress));
-export const stopBackgroundDownloads = async () => native?.stop();
+/** With `keepPending` a job waiting for its network stays with the system. */
+export const stopBackgroundDownloads = async (keepPending = false) => native?.stop(keepPending);
+/** Whether «Приостановить» was pressed since the last call, also before JS was running. */
+export const takePauseRequest = () => native?.takePause() ?? false;
 export const askNotifications = () => native?.askNotifications();
 /** SHA-256 of a file in hex; null where the module is absent. */
 export const fileSha256 = async (path: string): Promise<string | null> => (await native?.sha256(path)) ?? null;
