@@ -6,7 +6,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { ItemRow } from "@/features/common/item-row";
 import { rowFromOffline } from "@/features/common/rows";
 import { DownloadButton } from "@/features/downloads/download-button";
-import { clearCache, freeSpace, pauseDownloads, removeAllDownloads, resumeDownloads, setSubscriptionVideo, sync, unsubscribe,
+import { clearCache, downloadStatus, freeSpace, pauseDownloads, removeAllDownloads, resumeDownloads, setSubscriptionVideo, sync, unsubscribe,
   updateSettings, useOffline, type Subscription } from "@/lib/offline";
 import { entryFromOffline, playEntries } from "@/lib/player";
 import { formatBytes, mediaWord, plural } from "@/lib/format";
@@ -33,6 +33,11 @@ export default function DownloadsScreen() {
   );
 }
 
+const STATUS_COLORS = { normal: colors.text2, warn: colors.warn, danger: colors.danger };
+const STATUS_ICONS = {
+  queue: [RefreshCw, colors.accent], wifi: [Wifi, colors.warn], error: [AlertTriangle, colors.danger], done: [Check, colors.ok],
+} as const;
+
 function Status() {
   const phase = useOffline(s => s.phase);
   const message = useOffline(s => s.message);
@@ -40,25 +45,20 @@ function Status() {
   const active = useOffline(s => s.active);
   const lastSync = useOffline(s => s.lastSync);
   const online = useOffline(s => s.online);
-  const text =
-    phase === "library" || phase === "playlists" ? "Обновляем список медиатеки…" :
-    phase === "files" && active[0] ? `Скачиваем «${active[0].title}»${active.length > 1 ? ` и ещё ${active.length - 1}` : ""}` :
-    phase === "waiting-wifi" ? `Ждём Wi‑Fi: ${totals.queued} ${plural(totals.queued, "файл", "файла", "файлов")} в очереди` :
-    phase === "offline" || !online ? "Нет сети — играет только скачанное" :
-    phase === "error" ? message ?? "Синхронизация не удалась" :
-    totals.queued ? `В очереди ${totals.queued} ${plural(totals.queued, "файл", "файла", "файлов")}` : "Всё скачано";
+  const running = useOffline(s => s.running);
+  const paused = useOffline(s => s.paused);
+  const status = downloadStatus({ phase, message, online, running, paused, queued: totals.queued, active });
   // The whole queue, not one file: several are downloaded at once.
   const all = totals.bytes + totals.queuedBytes;
-  const progress = phase === "files" && all ? totals.bytes / all : null;
-  const tone = phase === "error" ? colors.danger : phase === "waiting-wifi" || !online ? colors.warn : colors.text2;
+  const progress = status.progress && all ? totals.bytes / all : null;
+  const [Icon, iconColor] = STATUS_ICONS[status.icon];
   return (
     <Card style={{ gap: space.sm }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
-        {phase === "error" ? <AlertTriangle size={18} color={colors.danger} /> : phase === "waiting-wifi" ? <Wifi size={18} color={colors.warn} /> :
-          totals.queued ? <RefreshCw size={18} color={colors.accent} /> : <Check size={18} color={colors.ok} />}
-        <Text variant="bodyStrong" style={{ flex: 1, color: tone }} numberOfLines={2}>{text}</Text>
-        {phase === "files" ? <IconButton icon={Pause} label="Приостановить" onPress={pauseDownloads} /> :
-          totals.queued && online ? <IconButton icon={Play} label="Продолжить скачивание" onPress={resumeDownloads} /> : null}
+        <Icon size={18} color={iconColor} />
+        <Text variant="bodyStrong" style={{ flex: 1, color: STATUS_COLORS[status.tone] }} numberOfLines={2}>{status.text}</Text>
+        {status.action === "pause" ? <IconButton icon={Pause} label="Приостановить" onPress={pauseDownloads} /> :
+          status.action === "resume" ? <IconButton icon={Play} label="Продолжить скачивание" onPress={resumeDownloads} /> : null}
       </View>
       {progress !== null ? <ProgressBar value={progress} /> : null}
       <Text variant="small">

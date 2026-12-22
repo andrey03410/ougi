@@ -44,6 +44,8 @@ export type FileState = "queued" | "downloading" | "done" | "failed" | "paused" 
 export type FileRow = {
   key: string; itemId: string; fileId: string; role: FileRole; url: string; bytes: number | null; hash: string | null;
   path: string; state: FileState; downloaded: number; error: string | null; updatedAt: number;
+  /** Interrupted and can go on from where it stopped: finished before new files. In memory only. */
+  first?: boolean;
 };
 /** Local copies of one record, as the player needs them. */
 export type LocalCopy = { audio?: string; video?: string; artwork?: string; complete: boolean };
