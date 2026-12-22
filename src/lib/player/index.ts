@@ -223,10 +223,8 @@ function rebuildEngine(startIndex: number, autoplay: boolean, record = true) {
     engineMap.push(i);
     engineUris.push(sourceUri(resolved.source));
   });
-  // Android: one native call for the whole queue (our patch of expo-audio).
-  const bulk = engine as unknown as { addAll?: (sources: AudioSource[]) => void };
-  if (bulk.addAll) bulk.addAll(sources);
-  else for (const source of sources) engine!.add(source);
+  // One native call for the whole queue (our patch of expo-audio).
+  (engine as unknown as { addAll: (sources: AudioSource[]) => void }).addAll(sources);
   engine!.loop = usePlayer.getState().repeat === "one" ? "single" : usePlayer.getState().repeat === "all" ? "all" : "none";
   const target = engineMap.indexOf(startIndex);
   const entry = entries[startIndex];

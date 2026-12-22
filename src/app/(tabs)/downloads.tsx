@@ -75,7 +75,7 @@ function Records() {
   const snapshot = useOffline(s => s.snapshot);
   const order = useOffline(s => s.snapshotOrder);
   const [refreshing, setRefreshing] = useState(false);
-  const rows = useMemo(() => order.filter(id => items[id]?.holders && snapshot[id]).map(id => snapshot[id]!), [order, items, snapshot]);
+  const rows = useMemo(() => order.filter(id => items[id]?.holders && items[id]!.state !== "unavailable" && snapshot[id]).map(id => snapshot[id]!), [order, items, snapshot]);
   const done = rows.filter(r => items[r.id]?.state === "done");
   if (!rows.length) return <Empty title="На телефоне пусто" text="Скачайте запись, плейлист или всю медиатеку кнопкой «Скачать»."
     action={<Button label="Открыть медиатеку" onPress={() => router.navigate("/")} />} />;

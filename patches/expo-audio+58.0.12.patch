@@ -83,49 +83,188 @@ index 929df65..4d1bf4e 100644
  
    fun requestPlay() = onPlayRequest?.invoke() ?: player.play()
  
+diff --git a/node_modules/expo-audio/ios/AudioModule.swift b/node_modules/expo-audio/ios/AudioModule.swift
+index 6d26c72..c21872f 100644
+--- a/node_modules/expo-audio/ios/AudioModule.swift
++++ b/node_modules/expo-audio/ios/AudioModule.swift
+@@ -413,6 +413,10 @@ public class AudioModule: Module {
+         playlist.add(source: source)
+       }
+ 
++      Function("addAll") { (playlist, sources: [AudioSource]) in
++        playlist.addAll(sources)
++      }
++
+       Function("insert") { (playlist, source: AudioSource, index: Int) in
+         playlist.insert(source: source, at: index)
+       }
 diff --git a/node_modules/expo-audio/ios/AudioPlaylist.swift b/node_modules/expo-audio/ios/AudioPlaylist.swift
-index 38e158f..a93dc98 100644
+index 38e158f..b8eac69 100644
 --- a/node_modules/expo-audio/ios/AudioPlaylist.swift
 +++ b/node_modules/expo-audio/ios/AudioPlaylist.swift
-@@ -179,6 +179,25 @@ public class AudioPlaylist: SharedRef<AVQueuePlayer>, Playable, LockScreenPlayab
+@@ -23,6 +23,29 @@ public class AudioPlaylist: SharedRef<AVQueuePlayer>, Playable, LockScreenPlayab
+   private var playerItems: [AVPlayerItem?] = []
+   private var previousTrackIndex = 0
+ 
++  // Ougi patch: a queue may hold thousands of tracks, so only the current one and a few next ones exist
++  // as player items; an item per track freezes the app. The rest of `playerItems` stays nil until needed.
++  // JS changes the queue from its own thread, playback advances on the main one.
++  private static let preparedAhead = 5
++  private let queueLock = NSRecursiveLock()
++
++  private func prepareAhead() {
++    queueLock.lock()
++    defer { queueLock.unlock() }
++    guard var previous = ref.currentItem, let current = playerItems.firstIndex(where: { $0 === previous }) else {
++      return
++    }
++    for i in (current + 1)..<max(current + 1, min(current + 1 + Self.preparedAhead, sources.count)) {
++      if let item = playerItems[i] {
++        previous = item
++      } else if let item = AudioUtils.createAVPlayerItem(from: sources[i]) {
++        ref.insert(item, after: previous)
++        playerItems[i] = item
++        previous = item
++      }
++    }
++  }
++
+   var currentTrackIndex: Int {
+     guard let current = ref.currentItem,
+           let index = playerItems.firstIndex(where: { $0 === current }) else {
+@@ -165,38 +188,47 @@ public class AudioPlaylist: SharedRef<AVQueuePlayer>, Playable, LockScreenPlayab
+   }
+ 
+   func add(source: AudioSource) {
+-    sources.append(source)
+-    let item = AudioUtils.createAVPlayerItem(from: source)
+-    if let item {
+-      ref.insert(item, after: nil)
++    addAll([source])
++  }
++
++  func addAll(_ added: [AudioSource]) {
++    queueLock.lock()
++    defer { queueLock.unlock() }
++    let start = sources.count
++    sources.append(contentsOf: added)
++    playerItems.append(contentsOf: [AVPlayerItem?](repeating: nil, count: added.count))
++    if ref.currentItem == nil {
++      startQueue(from: start)
+     }
+-    playerItems.append(item)
++    prepareAhead()
+     updateStatus(with: ["trackCount": trackCount])
+   }
+ 
+   func insert(source: AudioSource, at index: Int) {
++    queueLock.lock()
++    defer { queueLock.unlock() }
+     guard index >= 0 && index <= sources.count else {
        return
      }
  
-+    // Ougi patch: a change next to the current track must not recreate the queue, it would restart that track.
-+    if ref.currentItem != nil {
-+      let current = currentTrackIndex
-+      if index <= current {
-+        sources.insert(source, at: index)
-+        playerItems.insert(nil, at: index)
-+        previousTrackIndex = current + 1
-+        updateStatus(with: ["trackCount": trackCount])
-+        return
-+      }
-+      if index <= playerItems.count, let previous = playerItems[index - 1], let item = AudioUtils.createAVPlayerItem(from: source) {
-+        sources.insert(source, at: index)
-+        ref.insert(item, after: previous)
-+        playerItems.insert(item, at: index)
-+        updateStatus(with: ["trackCount": trackCount])
-+        return
-+      }
-+    }
-+
-     let wasPlaying = isPlaying
-     let resumeIndex: Int
-     if ref.currentItem != nil {
-@@ -213,12 +232,9 @@ public class AudioPlaylist: SharedRef<AVQueuePlayer>, Playable, LockScreenPlayab
+-    let wasPlaying = isPlaying
+-    let resumeIndex: Int
+-    if ref.currentItem != nil {
+-      resumeIndex = index <= currentTrackIndex ? currentTrackIndex + 1 : currentTrackIndex
+-    } else {
+-      resumeIndex = index
+-    }
++    let current = currentTrackIndex
+     sources.insert(source, at: index)
+-
+-    previousTrackIndex = resumeIndex
+-    rebuildPlaylist(startingAt: resumeIndex)
+-    if wasPlaying {
+-      play(at: currentRate)
++    playerItems.insert(nil, at: index)
++    if ref.currentItem == nil {
++      previousTrackIndex = index
++      rebuildPlaylist(startingAt: index)
++    } else if index <= current {
++      // The current track goes on, only its index changes.
++      previousTrackIndex = current + 1
++    } else {
++      prepareAhead()
+     }
+     updateStatus(with: ["trackCount": trackCount])
+   }
+ 
+   func remove(at index: Int) {
++    queueLock.lock()
++    defer { queueLock.unlock() }
+     guard validIndex(index) else {
+       return
+     }
+@@ -212,24 +244,22 @@ public class AudioPlaylist: SharedRef<AVQueuePlayer>, Playable, LockScreenPlayab
+       if wasPlaying && !sources.isEmpty {
          play(at: currentRate)
        }
-     } else if index < current {
+-    } else if index < current {
 -      let resumeIndex = current - 1
 -      previousTrackIndex = resumeIndex
 -      rebuildPlaylist(startingAt: resumeIndex)
 -      if wasPlaying {
 -        play(at: currentRate)
 -      }
-+      // Ougi patch: the current track goes on, only its index changes.
-+      playerItems.remove(at: index)
-+      previousTrackIndex = current - 1
-     } else if index < playerItems.count {
-       if let item = playerItems[index] {
+-    } else if index < playerItems.count {
+-      if let item = playerItems[index] {
++    } else {
++      if let item = playerItems.remove(at: index), index > current {
          ref.remove(item)
+       }
+-      playerItems.remove(at: index)
++      if index < current {
++        previousTrackIndex = current - 1
++      }
++      prepareAhead()
+     }
+ 
+     updateStatus(with: ["trackCount": trackCount])
+   }
+ 
+   func clear() {
++    queueLock.lock()
++    defer { queueLock.unlock() }
+     ref.pause()
+     ref.removeAllItems()
+     sources.removeAll()
+@@ -309,16 +339,21 @@ public class AudioPlaylist: SharedRef<AVQueuePlayer>, Playable, LockScreenPlayab
+   }
+ 
+   private func rebuildPlaylist(startingAt index: Int) {
+-    var items = [AVPlayerItem?](repeating: nil, count: sources.count)
+-    for i in index..<sources.count {
+-      items[i] = AudioUtils.createAVPlayerItem(from: sources[i])
+-    }
+-    playerItems = items
+-
++    queueLock.lock()
++    defer { queueLock.unlock() }
++    playerItems = [AVPlayerItem?](repeating: nil, count: sources.count)
+     ref.removeAllItems()
+-    for i in index..<sources.count {
+-      if let item = items[i] {
++    startQueue(from: index)
++    prepareAhead()
++  }
++
++  /// Makes the first track at or after `index` that has a player item the current one.
++  private func startQueue(from index: Int) {
++    for i in index..<max(index, sources.count) {
++      if let item = AudioUtils.createAVPlayerItem(from: sources[i]) {
++        playerItems[i] = item
+         ref.insert(item, after: nil)
++        return
+       }
+     }
+   }
+@@ -347,6 +382,7 @@ public class AudioPlaylist: SharedRef<AVQueuePlayer>, Playable, LockScreenPlayab
+         } else {
+           self.updateStatus(with: [:])
+         }
++        self.prepareAhead()
+       }
+       .store(in: &cancellables)
+   }

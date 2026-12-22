@@ -2,7 +2,7 @@
 id: 03
 title: Быстрое скачивание медиатеки и скачивание в фоне
 track: product
-stage: build
+stage: review
 branch: codex/03-fast-background-downloads
 pr:
 paired:

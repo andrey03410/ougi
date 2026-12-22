@@ -189,11 +189,11 @@ let desired = new Map<string, Wanted[]>();
 let holders = new Map<string, number>();
 
 function holdersByItem(): Map<string, number> {
-  const { subscriptions, snapshotOrder, snapshot, playlistIds } = useOffline.getState();
+  const { subscriptions, snapshotOrder, playlistIds } = useOffline.getState();
   const count = new Map<string, number>();
   const add = (id: string) => count.set(id, (count.get(id) ?? 0) + 1);
   for (const sub of subscriptions) {
-    if (sub.kind === "all") snapshotOrder.forEach(id => snapshot[id]?.playable && add(id));
+    if (sub.kind === "all") snapshotOrder.forEach(add);
     else if (sub.kind === "playlist") (playlistIds[sub.target] ?? []).forEach(add);
     else add(sub.target);
   }
