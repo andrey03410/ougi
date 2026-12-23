@@ -2,12 +2,12 @@
 id: 05
 title: Скачивание вставало при блокировке экрана на Xiaomi
 track: product
-stage: review
+stage: merged
 branch: codex/05-job-cut
-pr:
+pr: https://github.com/andrey03410/ougi/pull/10
 paired:
 started: 2026-12-23
-merged:
+merged: 2026-12-23
 ---
 
 # 05. Скачивание вставало при блокировке экрана на Xiaomi
