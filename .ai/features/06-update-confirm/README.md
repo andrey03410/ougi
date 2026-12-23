@@ -2,12 +2,12 @@
 id: 06
 title: Обновление на Xiaomi без ошибок
 track: product
-stage: review
+stage: merged
 branch: codex/06-update-confirm
-pr:
+pr: https://github.com/andrey03410/ougi/pull/12
 paired:
 started: 2026-12-23
-merged:
+merged: 2026-12-23
 ---
 
 # 06. Обновление на Xiaomi без ошибок
