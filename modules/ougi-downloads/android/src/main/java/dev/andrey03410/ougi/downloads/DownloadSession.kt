@@ -26,7 +26,8 @@ import com.facebook.react.jstasks.HeadlessJsTaskContext
 
 /**
  * Keeps the process working while the JS queue downloads (Ougi 03, T04): a user-initiated
- * data transfer job on Android 14+, a foreground service before it. Main thread only.
+ * data transfer job on Android 14+, a foreground service before it and where the vendor cuts jobs.
+ * Main thread only.
  */
 internal object DownloadSession {
   const val JOB_ID = 0x0461
@@ -46,13 +47,32 @@ internal object DownloadSession {
   /** The network rule the running job was scheduled with. */
   var wifiOnly = true
   const val WIFI_ONLY = "wifiOnly"
+  private const val JOBS_CUT = "jobsCutBy"
   var pauseRequested = false
   private var text = "Готовим список файлов…"
   private var progress = -1
 
-  val usesJob get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+  private val hasJobs get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+
+  /**
+   * HyperOS cuts every job 10 s after its start, also a user-initiated one (Ougi 05). By then the phone may be
+   * locked and the service refused, so Xiaomi never gets a job. Other vendors are noticed by the first cut;
+   * the system build is stored, so an update of the system gives jobs another try.
+   */
+  private fun usesJob(context: Context) =
+    hasJobs && !Build.MANUFACTURER.equals("Xiaomi", ignoreCase = true) &&
+      prefs(context).getString(JOBS_CUT, null) != Build.FINGERPRINT
+
+  private fun prefs(context: Context) = context.getSharedPreferences("ougi-downloads", Context.MODE_PRIVATE)
+
+  /** The system ended a healthy job: the service holds the process from now on. */
+  fun replaceJob(context: Context) {
+    prefs(context).edit().putString(JOBS_CUT, Build.FINGERPRINT).apply()
+    start(context, wifiOnly)
+  }
 
   fun start(context: Context, wifiOnly: Boolean): Boolean {
+    val usesJob = usesJob(context)
     val scheduled = usesJob && scheduler(context).getPendingJob(JOB_ID) != null
     if (holder != null || scheduled) {
       if (!usesJob || wifiOnly == this.wifiOnly) return true
@@ -83,7 +103,7 @@ internal object DownloadSession {
     val current = holder
     holder = null
     current?.finish()
-    if (usesJob && !keepPending) scheduler(context).cancel(JOB_ID)
+    if (hasJobs && !keepPending) scheduler(context).cancel(JOB_ID)
   }
 
   /** The owner stopped the downloads outside the app. JS takes the flag: it may not be running yet. */

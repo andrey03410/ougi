@@ -8,9 +8,10 @@ import android.content.pm.ServiceInfo
 import android.net.wifi.WifiManager
 import android.os.IBinder
 import android.os.PowerManager
+import android.util.Log
 import androidx.core.app.ServiceCompat
 
-/** Android 13 and older. Not used later: Android 15 limits this type to 6 hours a day. */
+/** Android 13 and older, and phones that cut jobs short. Android 15 limits it to 6 hours a day in the background. */
 class DownloadForegroundService : Service(), DownloadSession.Holder {
   private var wake: PowerManager.WakeLock? = null
   private var wifi: WifiManager.WifiLock? = null
@@ -44,6 +45,14 @@ class DownloadForegroundService : Service(), DownloadSession.Holder {
   override fun finish() {
     ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
     stopSelf()
+  }
+
+  /** Android 15+: the daily limit is over; opening the app resets it and starts the service again. */
+  override fun onTimeout(startId: Int, fgsType: Int) {
+    Log.i("OugiDownloads", "service stopped, daily limit")
+    if (DownloadSession.holder === this) DownloadSession.holder = null
+    DownloadSession.listener?.invoke("stopped")
+    finish()
   }
 
   override fun onDestroy() {
