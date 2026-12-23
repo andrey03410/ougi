@@ -2,7 +2,7 @@
   "expo": {
     "name": "Ougi",
     "slug": "ougi",
-    "version": "0.3.3",
+    "version": "0.3.4",
     "orientation": "default",
     "icon": "./assets/images/icon.png",
     "scheme": "ougi",
@@ -53,6 +53,13 @@
         {
           "supportsBackgroundPlayback": true,
           "supportsPictureInPicture": false
+        }
+      ],
+      [
+        "expo-navigation-bar",
+        {
+          "enforceContrast": false,
+          "style": "light"
         }
       ],
       "expo-sqlite",

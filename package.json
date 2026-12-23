@@ -1,6 +1,6 @@
 {
   "name": "ougi",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "main": "index.ts",
   "dependencies": {
     "@expo-google-fonts/manrope": "^0.4.3",
