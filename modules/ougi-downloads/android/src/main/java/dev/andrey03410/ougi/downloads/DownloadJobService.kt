@@ -24,11 +24,14 @@ class DownloadJobService : JobService(), DownloadSession.Holder {
 
   override fun onStopJob(params: JobParameters): Boolean {
     this.params = null
-    if (DownloadSession.holder === this) DownloadSession.holder = null
+    // False when the queue has already let this job go and its stop comes late.
+    val held = DownloadSession.holder === this
+    if (held) DownloadSession.holder = null
     Log.i("OugiDownloads", "job stopped, reason ${params.stopReason}")
     // Not the owner's pause, whatever the reason: only our own buttons pause the queue (Ougi 04).
-    // Without the job the files go on while the app is open; its next opening or sync starts a new one.
     DownloadSession.listener?.invoke("stopped")
+    // «Stop» in the system's task manager kills the process without this call, so here it is the vendor.
+    if (held && params.stopReason == JobParameters.STOP_REASON_USER) DownloadSession.replaceJob(applicationContext)
     // The network is gone or the system needs a break: start again when the conditions are back.
     return params.stopReason != JobParameters.STOP_REASON_USER
   }
