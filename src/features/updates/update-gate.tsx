@@ -46,7 +46,7 @@ export function UpdateGate() {
           <View style={{ flex: 1 }}>
             <Text variant="bodyStrong" style={{ color: colors.accentInk }}>Обновление Ougi скачано</Text>
             <Text variant="small" style={{ color: colors.accentInk }}>
-              Один раз разрешите установку: «Разрешить из этого источника». Дальше Ougi обновляется сам.
+              Один раз разрешите установку: «Разрешить из этого источника».
             </Text>
           </View>
         </Pressable>

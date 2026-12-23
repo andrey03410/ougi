@@ -2,8 +2,8 @@ import { Directory, File, Paths } from "expo-file-system";
 import { AppState } from "react-native";
 import { create } from "zustand";
 import {
-  canRequestInstalls, confirmInstall, hasPendingConfirmation, installApk, installedVersionCode, onInstallStatus,
-  openInstallSettings, updaterAvailable,
+  canRequestInstalls, confirmInstall, hasPendingConfirmation, installApk, installedVersionCode, installsSilently,
+  onInstallStatus, openInstallSettings, updaterAvailable,
 } from "ougi-updater";
 import { authHeaders } from "./api";
 import { refreshTokens, useAuth } from "./auth";
@@ -45,7 +45,14 @@ const CHECK_EVERY_MS = 60 * 60 * 1000;
 const folder = () => new Directory(Paths.cache, "updates");
 const apkFile = (release: Release) => new File(folder(), `ougi-${release.versionCode}.apk`);
 
+/** A downloaded build waits for a quiet moment, or for the owner where the system never installs silently. */
+const downloaded = (): UpdatePhase => (installsSilently() ? "ready" : "confirm");
+
 let running: Promise<void> | null = null;
+/** Why the last install failed: a check in between must not hide it. */
+let installError: string | null = null;
+/** The build Android was last asked to confirm: its window is of no use for a newer one. */
+let askedFor: number | null = null;
 
 async function latestRelease(retried = false): Promise<Release | null> {
   const response = await fetch(`${getOugiUrl()}/api/releases/latest`, { headers: authHeaders(), signal: AbortSignal.timeout(15_000) });
@@ -83,7 +90,7 @@ export function checkForUpdates(force = false): Promise<void> {
       useUpdates.setState({ latest, required, checkedAt: now });
       const file = apkFile(latest);
       if (file.exists && file.size === latest.size) {
-        useUpdates.setState({ phase: "ready" });
+        useUpdates.setState({ phase: downloaded(), message: installError });
         return;
       }
       // A required update is fetched on any network: without it the services do not work.
@@ -107,9 +114,11 @@ export function checkForUpdates(force = false): Promise<void> {
         throw new Error("Сборка скачалась не полностью");
       }
       result.move(file);
-      useUpdates.setState({ phase: "ready", progress: 1 });
+      useUpdates.setState({ phase: downloaded(), progress: 1 });
     } catch (error) {
-      useUpdates.setState({ phase: "error", message: error instanceof Error ? error.message : String(error), checkedAt: Date.now() });
+      // Without the network the build that is already here can still be installed.
+      if (phase === "ready" || phase === "confirm") useUpdates.setState({ phase, message: installError, checkedAt: Date.now() });
+      else useUpdates.setState({ phase: "error", message: error instanceof Error ? error.message : String(error), checkedAt: Date.now() });
     }
   })().finally(() => { running = null; });
   return running;
@@ -122,7 +131,7 @@ export function checkForUpdates(force = false): Promise<void> {
  */
 export async function installUpdate(byOwner = false): Promise<void> {
   const { phase, latest } = useUpdates.getState();
-  if (!latest || (phase !== "ready" && phase !== "error")) return;
+  if (!latest || (phase !== "ready" && phase !== "confirm" && phase !== "error")) return;
   // The update restarts the app: not while music plays or files are being downloaded.
   if (!byOwner && (usePlayer.getState().playing || useOffline.getState().active.length > 0)) return;
   const file = apkFile(latest);
@@ -133,18 +142,29 @@ export async function installUpdate(byOwner = false): Promise<void> {
     return;
   }
   useUpdates.setState({ phase: "installing", message: null, needsPermission: false });
+  installError = null;
+  askedFor = latest.versionCode;
   const result = await installApk(file.uri, latest.sha256);
   if (result === "confirm") useUpdates.setState({ phase: "confirm" });
   else if (result.startsWith("failed:")) {
     if (result === "failed:checksum") file.delete();
-    useUpdates.setState({ phase: "error", message: `Не удалось установить: ${result.slice(7)}` });
+    failed(result);
   }
   if (result === "confirm" && byOwner && AppState.currentState === "active") confirmInstall();
 }
 
-/** Shows the system confirmation that Android asked for. */
+function failed(status: string) {
+  // «Cancel» in the system's window is not an error: the update keeps waiting.
+  if (/user rejected/i.test(status)) useUpdates.setState({ phase: "confirm", message: null });
+  else {
+    installError = `Не удалось установить: ${status.slice(7)}`;
+    useUpdates.setState({ phase: "error", message: installError });
+  }
+}
+
+/** Asks Android for its confirmation window, or shows the one it has already asked for. */
 export function confirmUpdate() {
-  if (hasPendingConfirmation()) confirmInstall();
+  if (hasPendingConfirmation() && askedFor === useUpdates.getState().latest?.versionCode) confirmInstall();
   else void installUpdate(true);
 }
 
@@ -157,12 +177,13 @@ export function startUpdates() {
   started = true;
   onInstallStatus(status => {
     if (status === "confirm") useUpdates.setState({ phase: "confirm" });
-    else if (status.startsWith("failed:")) useUpdates.setState({ phase: "error", message: `Не удалось установить: ${status.slice(7)}` });
+    else if (status.startsWith("failed:")) failed(status);
   });
   void checkForUpdates();
   AppState.addEventListener("change", state => {
     if (state === "active") {
-      if (useUpdates.getState().needsPermission && canRequestInstalls()) useUpdates.setState({ needsPermission: false });
+      const { needsPermission, phase } = useUpdates.getState();
+      if (needsPermission && canRequestInstalls()) useUpdates.setState({ needsPermission: false, phase: phase === "ready" ? downloaded() : phase });
       void checkForUpdates();
     }
     else if (state === "background" && useUpdates.getState().phase === "ready") void installUpdate();
