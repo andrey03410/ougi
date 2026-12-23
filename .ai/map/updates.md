@@ -29,7 +29,9 @@
 3. Установка, когда приложение свёрнуто и ничего не играет: `PackageInstaller`
    session, проверка SHA-256, `USER_ACTION_NOT_REQUIRED` на Android 12+
    (разрешения `REQUEST_INSTALL_PACKAGES`, `UPDATE_PACKAGES_WITHOUT_USER_ACTION`).
-4. Если Android всё же просит подтверждения (`STATUS_PENDING_USER_ACTION`, первая
+   На Xiaomi тихая установка отклоняется системой, поэтому там (и на Android до 12) этого шага нет: сразу шаг 4
+   ([задача 06](../features/06-update-confirm/README.md)).
+4. Если Android просит подтверждения (Xiaomi — всегда; `STATUS_PENDING_USER_ACTION`, первая
    установка из приложения, нет разрешения «Установка из этого источника») —
    баннер «Обновление Ougi готово» и кнопка в «Ещё → О приложении».
 5. `minVersionCode` выше установленной — экран «Нужно обновление» поверх всего.

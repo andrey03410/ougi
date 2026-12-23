@@ -2,6 +2,7 @@ import Constants from "expo-constants";
 import { Stack } from "expo-router";
 import { Download, RefreshCw, ShieldCheck } from "lucide-react-native";
 import { View } from "react-native";
+import { installsSilently } from "ougi-updater";
 import { getOugiUrl } from "@/lib/config";
 import { checkForUpdates, confirmUpdate, installUpdate, openInstallSettings, useUpdates } from "@/lib/updates";
 import { Group, Hint, ScrollBody, Stat } from "@/features/settings/ui";
@@ -15,7 +16,7 @@ const PHASE: Record<string, string> = {
   downloading: "Скачиваем обновление",
   ready: "Обновление скачано — установится, когда приложение свёрнуто и ничего не играет",
   installing: "Устанавливаем…",
-  confirm: "Android просит подтвердить установку",
+  confirm: "Обновление скачано — подтвердите установку",
   "waiting-network": "Ждём Wi‑Fi для скачивания обновления",
   error: "Ошибка",
   unsupported: "На iPhone обновления приходят только новой сборкой",
@@ -37,7 +38,7 @@ export default function AboutScreen() {
             <Stat label="Сайт" value={getOugiUrl().replace(/^https?:\/\//, "")} />
           </View>
         </Group>
-        <Group title="Обновления" footer="Ougi сам скачивает новую версию с сайта и ставит её, когда свёрнут. Скачанная музыка и вход сохраняются.">
+        <Group title="Обновления" footer={state.phase === "unsupported" ? undefined : `Ougi сам скачивает новую версию с сайта${installsSilently() ? " и ставит её, когда свёрнут" : "; установку нужно подтвердить"}. Скачанная музыка и вход сохраняются.`}>
           <View style={{ padding: space.lg, gap: space.md }}>
             <Text variant="bodyStrong">{PHASE[state.phase] ?? state.phase}</Text>
             {state.phase === "downloading" ? <ProgressBar value={state.progress} /> : null}

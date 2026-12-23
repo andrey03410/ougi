@@ -5,6 +5,7 @@ export type InstallResult = "installed" | "confirm" | `failed:${string}`;
 
 type Native = {
   versionCode(): number;
+  installsSilently(): boolean;
   canRequestInstalls(): boolean;
   openInstallSettings(): void;
   hasPendingConfirmation(): boolean;
@@ -18,6 +19,8 @@ const native = Platform.OS === "android" ? requireOptionalNativeModule<Native>("
 
 export const updaterAvailable = native !== null;
 export const installedVersionCode = (): number | null => native?.versionCode() ?? null;
+/** Whether the system may install an update without asking; otherwise the owner confirms each one. */
+export const installsSilently = (): boolean => native?.installsSilently() ?? false;
 export const canRequestInstalls = (): boolean => native?.canRequestInstalls() ?? false;
 export const openInstallSettings = () => native?.openInstallSettings();
 export const hasPendingConfirmation = (): boolean => native?.hasPendingConfirmation() ?? false;

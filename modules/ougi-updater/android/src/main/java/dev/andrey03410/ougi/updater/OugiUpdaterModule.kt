@@ -21,6 +21,7 @@ import java.security.MessageDigest
  * PackageInstaller session; on Android 12+ the session asks for no user action, which
  * the system grants when the app updates itself and holds UPDATE_PACKAGES_WITHOUT_USER_ACTION.
  * Otherwise the system returns a confirmation intent that `confirm()` shows later.
+ * HyperOS rejects an update without a confirmation («Permission denied»), so Xiaomi always asks (Ougi 06).
  */
 class OugiUpdaterModule : Module() {
   private var pendingConfirm: Intent? = null
@@ -33,9 +34,14 @@ class OugiUpdaterModule : Module() {
   private val action: String
     get() = context.packageName + ".OUGI_INSTALL_STATUS"
 
+  private val silent: Boolean
+    get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !Build.MANUFACTURER.equals("Xiaomi", ignoreCase = true)
+
   override fun definition() = ModuleDefinition {
     Name("OugiUpdater")
     Events("onInstallStatus")
+
+    Function("installsSilently") { silent }
 
     Function("versionCode") {
       val info = context.packageManager.getPackageInfo(context.packageName, 0)
@@ -74,7 +80,9 @@ class OugiUpdaterModule : Module() {
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         params.setAppPackageName(context.packageName)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
-          params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+          params.setRequireUserAction(
+            if (silent) PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED
+            else PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
         sessionId = installer.createSession(params)
         installer.openSession(sessionId).use { session ->
           session.openWrite("ougi.apk", 0, file.length()).use { output ->
